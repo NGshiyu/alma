@@ -2395,6 +2395,13 @@
 "Show its threads" = "展开子会话";
 "Hide its threads" = "收起子会话";
 
+/* Settings → Tool calls and Fold thinking (Chat/ActivityFolding.swift) */
+"Tool calls" = "工具调用";
+"settings.toolCalls.expanded" = "展开";
+"settings.toolCalls.folded" = "折叠";
+"Fold thinking" = "折叠思考过程";
+"Check the connection to your computer and try again." = "请检查与电脑的连接，然后重试。";
+
 /* Settings → Features to Show (Settings/Features.swift) */
 "Features to Show" = "显示哪些功能";
 "%lld hidden" = "已隐藏 %lld 个";

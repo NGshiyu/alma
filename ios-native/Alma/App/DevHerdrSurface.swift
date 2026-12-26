@@ -15,6 +15,9 @@ import SwiftUI
 /// ALMA_DEV_HERDR_MERMAID=1: p3's reply holds a mermaid flowchart.
 /// ALMA_DEV_HERDR_REPLY=1: a reply comes in live 2.5s after a chat opens.
 /// ALMA_DEV_HERDR_CODEX=1: p4's calls have all finished and a note follows.
+/// ALMA_DEV_HERDR_FOLD=auto|always|never[+thinking]: Settings → Tool calls,
+/// and Fold thinking on. ALMA_DEV_HERDR_SETTINGS_FAIL=1: a change isn't taken.
+/// ALMA_DEV_HERDR_OPENCODE=1: p5, and a new tab, run OpenCode.
 /// ALMA_DEV_HERDR_RECAP=1: a chat of the default fixture has a recap after
 /// its first turn, and asking for one makes another after its last reply,
 /// 2s on (as Claude Code's away summary); =none: the Mac is too old (404).
@@ -102,6 +105,7 @@ struct DevHerdrSurface: View {
             }
             let backend = FakeHerdrBackend(reachable: env["ALMA_DEV_HERDR_LINK"] != "reconnecting")
             app.useBackendForTesting(backend)
+            if !FakeHerdrBackend.macSettings.isEmpty { app.devSeedSettings(.object(FakeHerdrBackend.macSettings)) }
             app.devUseAgents(AgentsModel(backend: backend), snapshot: env["ALMA_DEV_HERDR_LINK"] == "reconnecting" ? DevHerdrFixture.snapshot : nil)
             // ALMA_DEV_HERDR_PEERS=Studio,Old iMac!: more paired computers
             // beside the one on screen, with the same herdr ids and other
@@ -133,7 +137,7 @@ struct DevHerdrSurface: View {
                         try? await Task.sleep(for: .milliseconds(100))
                     }
                     guard let agents = app.agentFleet(only: nil), let w = agents.snapshot.workspace(ws) else { return }
-                    AgentsHomeView.devStart(.claude, in: w, agents: agents, app: app)
+                    AgentsHomeView.devStart((env["ALMA_DEV_HERDR_OPENCODE"] ?? "").isEmpty ? .claude : .opencode, in: w, agents: agents, app: app)
                     // ALMA_DEV_HERDR_NEWTAB_PHOTO=1: a photo already on it.
                     guard env["ALMA_DEV_HERDR_NEWTAB_PHOTO"] == "1" else { return }
                     let photo = UIGraphicsImageRenderer(size: CGSize(width: 192, height: 192)).image { c in
@@ -235,7 +239,7 @@ enum DevHerdrFixture {
             ["pane_id": "p7", "tab_id": "t7", "workspace_id": "w1", "agent_status": "unknown", "cwd": "/Users/me/alma",
              "terminal_title_stripped": "zsh", "agent_exited": ["agent": "codex", "at": 1_700_000_000_000]],
             pane("p2", "t2", "w2", "codex", "blocked", "/Users/me/magpie", "Pick the rollout region", kind: "ask"),
-            pane("p5", "t5", "w2", "codex", "working", "/Users/me/magpie", "Index the docs for search"),
+            pane("p5", "t5", "w2", FakeHerdrBackend.openCode.isEmpty ? "codex" : "opencode", "working", "/Users/me/magpie", "Index the docs for search"),
             pane("p8", "t8", "w3", "claude", "idle", "/Users/me/website", "Rewrite the hero", asleep: !DevFlags.siteShots),
         ]
         // The shots on alma.now: no quit agent.
@@ -1149,6 +1153,17 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     /// ALMA_DEV_HERDR_CODEX=1: p5, Codex at work, takes `/model` as Codex
     /// 0.180 does and answers on its screen; it knows no `gpt-gone`.
     private static let codex = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CODEX"] == "1"
+    /// ALMA_DEV_HERDR_OPENCODE=1: p5 is OpenCode 2, whose `/model` and
+    /// `/effort` the computer takes (`mine/locked` it refuses); =old: an
+    /// Alma, or an OpenCode, that can't switch it.
+    static let openCode = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_OPENCODE"] ?? ""
+    private var openCodeRuns: [String: JSONValue] = ["model": "claude-opus-5-5", "modelProvider": "work", "contextTokens": 48200]
+    /// What the stand-in Mac's settings start as (ALMA_DEV_HERDR_FOLD).
+    static let macSettings: [String: JSONValue] = {
+        guard let fold = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_FOLD"]?.split(separator: "+") else { return [:] }
+        return ["ui": ["toolCardDefaultExpand": .string(String(fold[0]))], "chat": ["autoCollapseReasoning": .bool(fold.count > 1)]]
+    }()
+    private var settings = macSettings
     private var codexNotes: [String] = []
     private var codexModel = "gpt-6-sol"
     /// The agent dock's git (AgentDockSheet): what is staged, by path, and
@@ -1188,6 +1203,17 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     /// out until the tab's terminals are back, eight seconds on.
     private static let coreRestart = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_CORE_RESTART"] == "1"
     private var awayTabs: Set<String> = []
+
+    /// What the agent was sent, one JSON string a line, for a UI test on the
+    /// Mac to read back: ALMA_DEV_HERDR_PROMPT_LOG.
+    private func log(prompt text: String) {
+        guard let log = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_PROMPT_LOG"], !log.isEmpty,
+              let line = try? JSONEncoder().encode(text) else { return }
+        lock.withLock {
+            if !FileManager.default.fileExists(atPath: log) { FileManager.default.createFile(atPath: log, contents: nil) }
+            if let h = FileHandle(forWritingAtPath: log) { h.seekToEndOfFile(); h.write(line + Data("\n".utf8)); try? h.close() }
+        }
+    }
 
     /// Each pane's scheduled send, as the Mac decorates its pane with it.
     private var scheduledSends: [String: JSONValue] = {
@@ -1392,6 +1418,14 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             json = dockRoute(method, path, body: body.flatMap { JSONValue.parse($0) })
         } else if path.hasPrefix("/api/herdr/info") {
             json = ["online": true]
+        } else if path == "/api/settings", method == "PUT" || !Self.macSettings.isEmpty {
+            // Merged a group at a time and answered whole, as the Mac does.
+            if method == "PUT", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_SETTINGS_FAIL"] == "1" { throw URLError(.networkConnectionLost) }
+            let put = method == "PUT" ? body.flatMap { JSONValue.parse($0)?.object } : nil
+            json = lock.withLock {
+                for (k, v) in put ?? [:] { settings[k] = .object((settings[k]?.object ?? [:]).merging(v.object ?? [:]) { $1 }) }
+                return .object(settings)
+            }
         } else if path.hasPrefix("/api/herdr/mutes") {
             json = ["workspaces": [], "tabs": []]
         } else if path.hasPrefix("/api/herdr/worktree-settings") {
@@ -1491,6 +1525,19 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                     "efforts": ["low", "medium", "high"],
                     "launch": ["model": ["--model", "{model}"], "effort": ["-c", "model_reasoning_effort={effort}"]],
                     "current": ["model": "gpt-6-sol", "effort": "medium"]]
+        } else if !Self.openCode.isEmpty, path.hasPrefix("/api/herdr/models"), path.contains("agent=opencode") {
+            let efforts: JSONValue = ["low", "medium", "high"]
+            json = ["models": [["id": "anthropic/claude-opus-5-5", "label": "Claude Opus 5.5", "group": "Anthropic", "efforts": efforts],
+                               ["id": "work/claude-opus-5-5", "label": "Opus at Work", "group": "Work", "efforts": efforts],
+                               ["id": "zai/glm-5", "label": "GLM 5", "group": "Z.AI"],
+                               ["id": "mine/locked", "label": "Locked", "group": "Mine"]],
+                    "launch": ["model": ["--model", "{model}"], "effort": ["--variant", "{effort}"]],
+                    "current": ["model": "anthropic/claude-opus-5-5", "effort": "high"], "switch": .bool(Self.openCode != "old")]
+        } else if !Self.openCode.isEmpty, path == "/api/herdr/launch" {
+            // A new chat's first message: what it starts with goes to the
+            // prompt log, and it opens as p5.
+            log(prompt: "launch " + (body.flatMap { JSONValue.parse($0) }?["args"]?.array ?? []).compactMap(\.string).joined(separator: " "))
+            json = ["state": "done", "pane_id": "p5"]
         } else if path.hasPrefix("/api/herdr/models") {
             // A new chat's model and level (AgentModelButton), as a current
             // Mac lists Claude Code's, starting on Opus at high with no
@@ -1582,6 +1629,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                                    "contextTokens": 48200]
             }
             if Self.codex, pane == "p5" { out["settings"] = ["model": .string(lock.withLock { codexModel }), "effort": "medium", "contextTokens": 48200] }
+            if !Self.openCode.isEmpty, pane == "p5" { out["settings"] = .object(lock.withLock { openCodeRuns }) }
             if pane == "p4", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_QUEUED"] == "1" {
                 out["queued"] = [["id": "q1", "text": "Then run the whole UI suite once."]]
             }
@@ -1636,15 +1684,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         } else if path.hasPrefix("/api/herdr/rpc") {
             let method = body.flatMap { JSONValue.parse($0) }?["method"]?.string
             let params = body.flatMap { JSONValue.parse($0) }?["params"]
-            // What the agent was sent, one JSON string a line, for a UI
-            // test on the Mac to read back: ALMA_DEV_HERDR_PROMPT_LOG.
-            if method == "agent.prompt", let log = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_PROMPT_LOG"], !log.isEmpty,
-               let text = params?["text"]?.string, let line = try? JSONEncoder().encode(text) {
-                lock.withLock {
-                    if !FileManager.default.fileExists(atPath: log) { FileManager.default.createFile(atPath: log, contents: nil) }
-                    if let h = FileHandle(forWritingAtPath: log) { h.seekToEndOfFile(); h.write(line + Data("\n".utf8)); try? h.close() }
-                }
-            }
+            if method == "agent.prompt", let text = params?["text"]?.string { log(prompt: text) }
             let paneID = params?["pane_id"]?.string ?? ""
             // ALMA_DEV_HERDR_READ_MS=<ms>: each screen read takes that long, as over the relay.
             if method == "pane.read", let ms = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_READ_MS"].flatMap(Int.init) {
@@ -1655,6 +1695,21 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
                 lock.withLock {
                     if id != "gpt-gone" { codexModel = String(id) }
                     codexNotes.append(id == "gpt-gone" ? "■ Model '\(id)' is unavailable. Use /model to see available\nmodels." : "• Model changed to \(id) medium for this session only")
+                }
+            }
+            if !Self.openCode.isEmpty, method == "agent.prompt", params?["target"]?.string == "p5", let text = params?["text"]?.string {
+                let words = text.split(separator: " ").map(String.init)
+                if text == "/model mine/locked" {
+                    json = ["error": ["code": "opencode_model", "message": "OpenCode has no model mine/locked"]]
+                    return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: json.encoded())
+                }
+                lock.withLock {
+                    if words.count == 2, words[0] == "/model", let slash = words[1].firstIndex(of: "/") {
+                        openCodeRuns["modelProvider"] = .string(String(words[1][..<slash]))
+                        openCodeRuns["model"] = .string(String(words[1][words[1].index(after: slash)...]))
+                        openCodeRuns["effort"] = nil
+                    }
+                    if words.count == 2, words[0] == "/effort" { openCodeRuns["effort"] = words[1] == "default" ? nil : .string(words[1]) }
                 }
             }
             if Self.codex, method == "pane.read", paneID == "p5" {

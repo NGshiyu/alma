@@ -11,6 +11,8 @@ import SwiftUI
 /// ALMA_DEV_DESIGN_LAND=1: idle, and the last reply is unread: a line,
 /// nineteen folded tool calls and thinking, then a long answer, which the
 /// page opens at (ChatView.landOnAnswer; Been's blank page).
+/// ALMA_DEV_HERDR_FOLD=auto|always|never[+thinking]: Settings → Tool calls,
+/// and Fold thinking on, here too.
 /// ALMA_DEV_DESIGN_PERSONAL=1: drawn as Alma's own conversation, whose
 /// composer is the pill (+, the field, send) rather than the tools card.
 struct DevDesignSurface: View {
@@ -26,6 +28,7 @@ struct DevDesignSurface: View {
         }
         .onAppear {
             guard model == nil else { return }
+            if !FakeHerdrBackend.macSettings.isEmpty { app.devSeedSettings(.object(FakeHerdrBackend.macSettings)) }
             let m = ThreadModel(threadId: "design", app: app)
             let env = ProcessInfo.processInfo.environment
             let cite = env["ALMA_DEV_DESIGN_CITE"] != nil
