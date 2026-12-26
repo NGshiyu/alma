@@ -92,6 +92,10 @@ type AgentLaunch struct {
 	// Loading is true when a fast=1 request returned `current` immediately while
 	// a cold CLI model listing (e.g. `agy models`) is still running in the background.
 	Loading bool
+	// Switch is whether OpenCode's running chats can be put on another model
+	// too: the host's Alma does it through OpenCode 2's service (an older
+	// host, and OpenCode 1, can't).
+	Switch bool
 }
 
 // CanPick is whether the agent can be started on a model of the person's choosing.
@@ -241,7 +245,7 @@ func (b *ChatBackend) agentLaunchOf(ctx context.Context, agent, cwd string, fast
 // ParseAgentLaunch reads the route's answer.
 func ParseAgentLaunch(v any) AgentLaunch {
 	m := chatJmap(v)
-	l := AgentLaunch{Models: ParseAgentModels(m["models"]), Loading: m["loading"] == true}
+	l := AgentLaunch{Models: ParseAgentModels(m["models"]), Loading: m["loading"] == true, Switch: m["switch"] == true}
 	if e, ok := m["efforts"].([]any); ok {
 		l.Efforts = chatStrings(e)
 	}

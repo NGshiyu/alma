@@ -595,6 +595,19 @@ func resolveOnPath(name, pathVal string) string {
 }
 
 func runListCommand(name string, args ...string) (string, error) {
+	if name == "opencode" { // models [folder]
+		dir, _ := os.UserHomeDir()
+		if len(args) > 1 {
+			dir = args[1]
+		}
+		return opencodeList(func(a ...string) (string, error) { return runAgentCommand(dir, name, a...) }, dir)
+	}
+	return runAgentCommand("", name, args...)
+}
+
+// runAgentCommand runs an agent's own command as this user's terminal would,
+// in dir ("": this server's folder).
+func runAgentCommand(dir, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	home, _ := os.UserHomeDir()
@@ -624,6 +637,7 @@ func runListCommand(name string, args ...string) (string, error) {
 	}
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = env
+	cmd.Dir = dir
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 		cmd.Dir = home // no project's settings
@@ -808,12 +822,19 @@ func (s *Service) startModelsRefreshLocked(key string, parse func(string) []Agen
 			if m.cached == nil {
 				m.cached = map[string]cachedModels{}
 			}
+			for k, v := range m.cached {
+				if opencodeProjectList(k) && s.clock().Sub(v.at) >= piModelsTTL {
+					delete(m.cached, k)
+				}
+			}
 			m.cached[key] = cachedModels{at: s.clock(), models: parsed}
 			delete(m.failed, key)
-			if cachePath = s.modelsCachePathLocked(); cachePath != "" {
+			if cachePath = s.modelsCachePathLocked(); cachePath != "" && !opencodeProjectList(key) {
 				toSave = make(map[string]cachedModels, len(m.cached))
 				for k, v := range m.cached {
-					toSave[k] = v
+					if !opencodeProjectList(k) {
+						toSave[k] = v
+					}
 				}
 			}
 		} else {
@@ -911,6 +932,8 @@ func (s *Service) agentModels(agent string, roots AgentConfigRoots, fast bool) (
 		return s.listedModels(OmpListedModels, fast, "omp", "models", "--json")
 	case "agy":
 		return s.listedModels(AgyListedModels, fast, "agy", "models")
+	case "opencode": // not warmed: asking starts OpenCode's service
+		return s.listedModels(OpencodeListedModels, fast, "opencode", opencodeListArgs(roots)...)
 	case "grok":
 		catPath := grokCatalogPath()
 		cfgPath := grokConfigPath()
@@ -983,6 +1006,8 @@ func (s *Service) effortModels(agent string, roots AgentConfigRoots) []AgentMode
 		return s.cachedListedModels("omp", "models", "--json")
 	case "agy":
 		return s.cachedListedModels("agy", "models")
+	case "opencode":
+		return s.cachedListedModels("opencode", opencodeListArgs(roots)...)
 	case "grok":
 		catPath := grokCatalogPath()
 		cfgPath := grokConfigPath()
@@ -1061,7 +1086,7 @@ func (s *Service) effortLaunchArgs(agent, cwd, effort string, args []string) []s
 		return nil
 	}
 	spec, ok := agentLaunches[agent]
-	if !ok || len(spec.effort) == 0 {
+	if agent != "opencode" && (!ok || len(spec.effort) == 0) {
 		return nil
 	}
 	rootsFn := liveConfigRoots
@@ -1073,6 +1098,11 @@ func (s *Service) effortLaunchArgs(agent, cwd, effort string, args []string) []s
 	}
 	roots := rootsFn(cwd)
 	list := s.effortModels(agent, roots)
+	if agent == "opencode" {
+		if spec, ok = opencodeLaunch(list); !ok || len(spec.effort) == 0 {
+			return nil
+		}
+	}
 	targetModel := modelFromArgs(args)
 	if targetModel == "" {
 		targetModel = AgentCurrentWithModels(agent, roots, list).Model
@@ -1114,6 +1144,9 @@ func (s *Service) agentLaunchJS(agent, cwd string, fast bool) *jsonx.Object {
 	}
 	cur := AgentCurrentWithModels(agent, roots, list).JS()
 	l, ok := agentLaunches[agent]
+	if agent == "opencode" {
+		l, ok = opencodeLaunch(list)
+	}
 	if !ok {
 		out := obj("models", models, "efforts", []any{})
 		if cur != nil {
@@ -1132,6 +1165,9 @@ func (s *Service) agentLaunchJS(agent, cwd string, fast bool) *jsonx.Object {
 		launch.Set("effort", anyStrings(l.effort))
 	}
 	out := obj("models", models, "efforts", anyStrings(l.efforts), "launch", launch)
+	if agent == "opencode" && opencodeSwitches(list) {
+		out.Set("switch", true) // a running chat's can be changed too; older servers can't
+	}
 	if cur != nil {
 		out.Set("current", cur)
 	}

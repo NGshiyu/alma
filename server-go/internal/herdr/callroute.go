@@ -45,6 +45,10 @@ type CallRouter struct {
 	RawSnapshot func() *jsonx.Object
 	Redecorate  func()
 
+	// Opencode lists and switches OpenCode's models (opencode_model.go;
+	// nil: its arguments and messages go as they came).
+	Opencode *OpencodeModels
+
 	Dirs      *WorkspaceDirs
 	Worktrees *WorktreeSettings
 	Repos     *GitRepoCache
@@ -182,6 +186,24 @@ func (r *CallRouter) CallDirect(method string, params any, timeout time.Duration
 			r.redecorate()
 		}
 		return res, nil
+	}
+	if method == "agent.start" {
+		// OpenCode on a chosen model (opencode_model.go).
+		args, changed, err := r.opencodeStart(p)
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			p.Set("args", strs(args))
+			params = withBackend(p, backend, hasBackend)
+		}
+	}
+	if method == "agent.prompt" {
+		if done, err := r.opencodePrompt(p); err != nil {
+			return nil, err
+		} else if done {
+			return obj("typed", true), nil
+		}
 	}
 	if method == "agent.start" && r.Dirs.Any() {
 		paneID, ok1 := strAt(p, "pane_id")

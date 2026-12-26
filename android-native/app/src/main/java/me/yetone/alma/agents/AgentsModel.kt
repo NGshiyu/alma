@@ -2983,16 +2983,27 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
 
     /** What a `/model` or `/effort` just sent will make it, until the
      *  transcript says so itself. */
-    fun assume(model: String? = null, effort: String? = null) {
-        settings = settings.copy(model = model ?: settings.model, effort = effort ?: settings.effort)
+    fun assume(model: String? = null, effort: String? = null, modelProvider: String? = null) {
+        settings = settings.copy(
+            model = model ?: settings.model,
+            effort = effort ?: settings.effort,
+            modelProvider = if (model != null) modelProvider?.ifEmpty { null } else settings.modelProvider,
+        )
     }
+
+    /** The computer switches this chat's model itself (AgentLaunchCatalog.switch),
+     *  so `/model <id>` needs no terminal. */
+    var switchesModel by mutableStateOf(false)
+        internal set
 
     /** The agent never took it: what was assumed for it goes back to how it
      *  was, unless something newer has been read since. */
     fun takeBack(assumed: HerdrAgentSettings, before: HerdrAgentSettings) {
         val now = settings
+        val sameModel = now.model == assumed.model && now.modelProvider == assumed.modelProvider
         settings = now.copy(
-            model = if (now.model == assumed.model) before.model else now.model,
+            model = if (sameModel) before.model else now.model,
+            modelProvider = if (sameModel) before.modelProvider else now.modelProvider,
             effort = if (now.effort == assumed.effort) before.effort else now.effort,
         )
     }
@@ -3117,6 +3128,11 @@ sealed class HerdrSendOutcome {
         fun of(error: Throwable): HerdrSendOutcome =
             if (error is DeliveryUnknown) MaybeSent
             else NotSent("Not sent; it's back in the field: ${me.yetone.alma.support.ErrorText.of(error, error.toString())}")
+
+        /** As above for a command picked from a menu: nothing of it was in
+         *  the field, so the reason is the computer's words alone. */
+        fun ofPick(error: Throwable): HerdrSendOutcome =
+            if (error is DeliveryUnknown) MaybeSent else NotSent(me.yetone.alma.support.ErrorText.of(error, error.toString()))
     }
 }
 

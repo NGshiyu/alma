@@ -55,6 +55,17 @@ func TestAgentLaunch(t *testing.T) {
 	if l := ParseAgentLaunch(v); l.CanPick() || l.EffortArgs == nil {
 		t.Errorf("bad template: %+v", l)
 	}
+
+	// OpenCode: whether a running chat's model can be switched by the host.
+	for body, want := range map[string]bool{
+		`{"models":[{"id":"a/b"}],"launch":{"model":["--model","{model}"]},"switch":true}`: true,
+		`{"models":[{"id":"a/b"}],"launch":{"model":["--model","{model}"]}}`:               false,
+	} {
+		json.Unmarshal([]byte(body), &v)
+		if l := ParseAgentLaunch(v); l.Switch != want || !l.CanPick() {
+			t.Errorf("%s: %+v", body, l)
+		}
+	}
 }
 
 func TestShellWords(t *testing.T) {

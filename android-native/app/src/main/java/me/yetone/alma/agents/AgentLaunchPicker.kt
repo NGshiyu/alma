@@ -136,7 +136,10 @@ fun AgentChatModelButton(pick: AgentSessionPick?, chat: AgentChatModel?, onSwitc
 @Composable
 fun AgentEffortButton(launch: AgentModelPicking, modifier: Modifier = Modifier) {
     if (!launch.canPickEffort) return
-    ComposerEffortButton(launch.efforts, launch.checkedEffort ?: launch.effortLevel, { launch.chooseEffort(it) }, modifier)
+    ComposerEffortButton(
+        launch.efforts, launch.checkedEffort ?: launch.effortLevel, { launch.chooseEffort(it) }, modifier,
+        onDefault = if (launch.offersDefaultEffort) ({ launch.chooseEffort(null) }) else null,
+    )
 }
 
 /** How much of the context the agent has in use, as of its latest reply: the

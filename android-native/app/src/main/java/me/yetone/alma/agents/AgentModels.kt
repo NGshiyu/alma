@@ -959,6 +959,8 @@ data class HerdrAgentSettings(
     /** A model ID ("claude-opus-5-5") or the name `/model` printed ("Opus 5.5"). */
     val model: String? = null,
     val effort: String? = null,
+    /** Who serves [model], where one model comes from several (OpenCode). */
+    val modelProvider: String? = null,
     /** Whether the computer reads them at all: one older than 0.4.383 doesn't. */
     val known: Boolean = false,
     /** What each alias runs where the user pointed it elsewhere (Claude Code
@@ -988,7 +990,7 @@ data class HerdrAgentSettings(
             val configured = (config?.get("configured")?.array ?: emptyList()).mapNotNull { it.string?.trim()?.takeIf { s -> s.isNotEmpty() } }
             val text = { v: JsonValue? -> v?.string?.trim()?.takeIf { it.isNotEmpty() } }
             return HerdrAgentSettings(
-                j?.get("model")?.string, j?.get("effort")?.string, known = j != null, aliases = aliases, configured = configured,
+                j?.get("model")?.string, j?.get("effort")?.string, text(j?.get("modelProvider")), known = j != null, aliases = aliases, configured = configured,
                 defaultModel = config?.get("default")?.string,
                 start = text(config?.get("start")),
                 startEffort = text(config?.get("effort"))?.lowercase(),
