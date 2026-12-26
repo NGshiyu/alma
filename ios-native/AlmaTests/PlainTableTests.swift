@@ -13,7 +13,22 @@ final class PlainTableTests: XCTestCase {
         ("links", "| what | where |\n| --- | --- |\n| [mail](mailto:hi@alma.now) | see `Row.swift` |\n| `https://alma.now/a` | `localhost:3000` is **up** |\n| **[chat](alma://thread/1)** | *`http://127.0.0.1:8788/x`* |"),
         ("pipes", "| a \\| b | `c \\| d` |\n| --- | --- |\n| 中文与 English 混排 | **加粗：**后面的字 |\n| | empty |"),
         ("narrow", "| A |\n| --- |\n| 1 |"),
+        // Web links, with their sites' icons before them.
+        ("sites", "| 来源 | why |\n| --- | ---: |\n| https://a.invalid/full | 1 |\n| see [the notes](https://b.invalid/x), 中文 [链接](https://a.invalid) and `Row.swift` | [2](https://b.invalid/2) |\n| **[bold](https://a.invalid)** and ~~[gone](https://b.invalid)~~ | `made` |\n| none | *it* |"),
+        ("sitehead", "| [Head](https://a.invalid) | :-: |\n| :-: | --- |\n| x | [y](https://none.invalid) |"),
     ]
+
+    /// Theirs come without the network, but for one.
+    static func putIcons() {
+        for (host, color) in [("a.invalid", UIColor.systemRed), ("b.invalid", .systemTeal)] {
+            Favicons.shared.put(UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { ctx in
+                color.setFill()
+                ctx.cgContext.fillEllipse(in: CGRect(x: 0, y: 0, width: 32, height: 32))
+            }, for: host)
+        }
+    }
+
+    override func setUp() async throws { Self.putIcons() }
 
     private func shot(_ markdown: String, size: DynamicTypeSize, plain: Bool, dark: Bool = false) -> UIImage {
         let table = Markdown(MarkdownCache.content(markdown, store: false))
@@ -29,10 +44,11 @@ final class PlainTableTests: XCTestCase {
                 }
             }
             .markdownTheme(.alma(size))
+            .markdownInlineImageProvider(AlmaInlineImageProvider(fontSize: size.markdownBody))
             .fixedSize()
             .environment(\.dynamicTypeSize, size)
             .environment(\.colorScheme, dark ? .dark : .light)
-        return shot(table, dark: dark)
+        return shot(table, dark: dark, settles: markdown.contains("https://"))
     }
 
     private func same(_ size: DynamicTypeSize, dark: Bool = false) {
@@ -58,6 +74,16 @@ final class PlainTableTests: XCTestCase {
     func testAndInTheDark() { same(.large, dark: true) }
     func testAndAtOtherTextSizes() { for size in [DynamicTypeSize.xSmall, .medium, .xLarge, .accessibility1] { same(size) } }
 
+    /// MarkdownUI drew it as a plain link once another cell had a site's icon.
+    func testAnAddressWrittenAsCodeStaysCodeBesideSites() throws {
+        func code(_ cell: AttributedString) -> Bool { cell.runs.contains { $0.backgroundColor != nil } }
+        let table = "| a | b |\n| --- | --- |\n| [site](https://a.invalid) | `https://a.invalid/made` |"
+        let rendered = MarkdownCache.content(table, store: false).renderMarkdown()
+        let cells = try XCTUnwrap(PlainTable.read(rendered, typeSize: .large).table).rows[1]
+        XCTAssertFalse(code(cells[0]))
+        XCTAssertTrue(code(cells[1]))
+    }
+
     /// A block that is a table and nothing else goes past MarkdownUI
     /// altogether; its box is the one MarkdownUI's table gets.
     func testATableAloneIsDrawnWithoutMarkdownUI() throws {
@@ -65,7 +91,8 @@ final class PlainTableTests: XCTestCase {
         let block = try XCTUnwrap(PlainTable.block(table, typeSize: .large))
         XCTAssertEqual(block.read.table?.rows.count, 4)
         XCTAssertTrue(try XCTUnwrap(PlainTable.block(table, typeSize: .large)) === block, "read once")
-        for (name, more) in [("under", table + "\n\nAnd words."), ("over", "Words.\n\n" + table), ("words", "| not a table"), ("picture", "| a |\n| --- |\n| ![a](https://alma.now/a.png) |")] {
+        for (name, more) in [("under", table + "\n\nAnd words."), ("over", "Words.\n\n" + table), ("words", "| not a table"), ("picture", "| a |\n| --- |\n| ![a](https://alma.now/a.png) |"),
+                             ("both", "| a | b |\n| --- | --- |\n| ![a](https://alma.now/a.png) | https://a.invalid |")] {
             XCTAssertNil(PlainTable.block(more, typeSize: .large), name)
         }
         for (name, markdown) in Self.tables {
@@ -144,9 +171,10 @@ final class PlainTableTests: XCTestCase {
         XCTAssertEqual(Set(heights).count, parts.count)
         XCTAssertEqual(heights.last, shot(PlainTableView(table: try XCTUnwrap(PlainTable.block(markdown, typeSize: .large)?.read.table)).fixedSize(), dark: false).size.height)
 
-        for text in ["Words | with a bar", "| a |\n| --- |\n| [b](https://alma.now) |"] {
+        for text in ["Words | with a bar", "| a |\n| --- |\n| [`b`](https://alma.now) |" + String(repeating: "\n| c |", count: 40)] {
             XCTAssertEqual(PlainTable.Slices(MarkdownBlock(id: 0, text: text, kind: .prose)).count, 1, text)
         }
+        XCTAssertGreaterThan(PlainTable.Slices(MarkdownBlock(id: 0, text: markdown.replacingOccurrences(of: "build", with: "[build](https://a.invalid)"), kind: .prose)).count, 1)
         XCTAssertEqual(PlainTable.Slices(MarkdownBlock(id: 0, text: markdown, kind: .code)).count, 1)
 
         let words = MarkdownBlock(id: 1, text: "After it.", kind: .prose)
@@ -171,7 +199,7 @@ final class PlainTableTests: XCTestCase {
     }
 
     func testTablesWithMoreThanTextAreLeftToMarkdownUI() {
-        for cell in ["![a](https://alma.now/a.png)", "$x^2$", "https://alma.now", "[docs](https://alma.now/docs)", "see [`Row.swift`](https://alma.now/r)", "see [**all** of it](mailto:hi@alma.now)"] {
+        for cell in ["![a](https://alma.now/a.png)", "$x^2$", "see [`Row.swift`](https://alma.now/r)", "see [**all** of it](mailto:hi@alma.now)"] {
             let rendered = MarkdownCache.content("| a |\n| --- |\n| \(cell) |", store: false).renderMarkdown()
             XCTAssertNil(PlainTable.read(rendered, typeSize: .large).table, rendered)
         }

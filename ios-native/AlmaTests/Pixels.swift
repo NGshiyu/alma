@@ -5,16 +5,24 @@ import XCTest
 /// Two drawings of the same thing, held against each other.
 @MainActor
 extension XCTestCase {
-    func shot(_ view: some View, dark: Bool, fit: CGSize? = nil) -> UIImage {
+    /// `settles`: for a view whose pictures come a moment after it, which
+    /// may be wider with them.
+    func shot(_ view: some View, dark: Bool, fit: CGSize? = nil, settles: Bool = false) -> UIImage {
         let host = UIHostingController(rootView: view)
         host.safeAreaRegions = []
         host.overrideUserInterfaceStyle = dark ? .dark : .light
         host.view.backgroundColor = dark ? .black : .white
-        let fit = fit ?? host.sizeThatFits(in: CGSize(width: 4000, height: 4000))
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow()
-        window.frame = CGRect(origin: .zero, size: fit)
         window.rootViewController = host
+        if settles {
+            window.frame = CGRect(x: 0, y: 0, width: 1200, height: 900)
+            window.isHidden = false
+            window.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        }
+        let fit = fit ?? host.sizeThatFits(in: CGSize(width: 4000, height: 4000))
+        window.frame = CGRect(origin: .zero, size: fit)
         window.isHidden = false
         window.layoutIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))

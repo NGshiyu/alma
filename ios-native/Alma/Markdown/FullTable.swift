@@ -11,6 +11,8 @@ import UIKit
 struct FullTable: Sendable {
     struct Cell: Sendable {
         let words: AttributedString
+        /// Cut at its links' icons; nil for a cell with none.
+        let pieces: [PlainProse.Piece]?
         /// On one line.
         let wide: CGFloat
         let linked: Bool
@@ -26,6 +28,8 @@ struct FullTable: Sendable {
     private let natural: [CGFloat]
     /// Whether words are all there is.
     let plain: Bool
+    /// Whose icons are before its links.
+    let sites: [String]
 
     init(_ model: MarkdownTableModel, typeSize: DynamicTypeSize) {
         let size = round(typeSize.markdownBody * 15 / 17)
@@ -45,16 +49,32 @@ struct FullTable: Sendable {
         alignments = (0..<columns).map { model.alignment(forColumn: $0) }
         self.natural = natural
         self.plain = plain
+        sites = Set(rows.joined().compactMap { $0?.pieces }.joined().compactMap(\.site)).sorted()
     }
 
     private static func cell(_ markdown: String, look: PlainLook) -> Cell? {
         let safe = MarkdownTableModel.inlineCellMarkdown(markdown)
         guard var words = PlainTable.text(safe, look: look) else { return nil }
-        let measured = (try? NSAttributedString(words, including: \.uiKit)) ?? NSAttributedString()
+        var pieces: [PlainProse.Piece]?
+        if PlainTable.hasIcon(safe) {
+            guard let cut = PlainProse.cut(words) else { return nil }
+            pieces = cut
+        }
+        // An icon is as wide as it is drawn, whatever is beside it.
+        let long = (pieces ?? [PlainProse.Piece(words: words)]).reduce(0) { $0 + width($1.words) + ($1.site == nil ? 0 : Favicons.size.width) }
         words.uiKit.font = nil
+        pieces = pieces?.map { piece in
+            var piece = piece
+            piece.words.uiKit.font = nil
+            return piece
+        }
         // To a third of a point, as SwiftUI has it.
-        let wide = ceil(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(measured), nil, nil, nil) * 3) / 3
-        return Cell(words: words, wide: wide, linked: MarkdownCache.hasLink(safe))
+        return Cell(words: words, pieces: pieces, wide: ceil(long * 3) / 3, linked: MarkdownCache.hasLink(safe))
+    }
+
+    private static func width(_ words: AttributedString) -> CGFloat {
+        guard let words = try? NSAttributedString(words, including: \.uiKit) else { return 0 }
+        return CTLineGetTypographicBounds(CTLineCreateWithAttributedString(words), nil, nil, nil)
     }
 
     /// The table as last read, so that a turn of the phone or the copy mark
@@ -81,14 +101,20 @@ struct FullTable: Sendable {
 struct FullTableGrid: View {
     let table: FullTable
     let room: CGFloat
+    /// How many icons came after it was first drawn.
+    @State private var came = 0
 
     var body: some View {
+        page.task { await Favicons.shared.fetch(table.sites) { came += 1 } }
+    }
+
+    private var page: some View {
         let widths = table.widths(room)
-        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
+        return LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
             Section {
-                ForEach(1..<max(1, table.rows.count), id: \.self) { r in FullTableRow(table: table, row: r, widths: widths) }
+                ForEach(1..<max(1, table.rows.count), id: \.self) { r in FullTableRow(table: table, row: r, widths: widths, came: came) }
             } header: {
-                FullTableRow(table: table, row: 0, widths: widths)
+                FullTableRow(table: table, row: 0, widths: widths, came: came)
             }
         }
         .frame(width: widths.reduce(0, +), alignment: .leading)
@@ -99,6 +125,8 @@ private struct FullTableRow: View {
     let table: FullTable
     let row: Int
     let widths: [CGFloat]
+    /// See FullTableGrid: its rows are drawn again with the icons there are.
+    let came: Int
     @Environment(\.displayScale) private var scale
 
     var body: some View {
@@ -106,7 +134,7 @@ private struct FullTableRow: View {
         FullTableRowLayout(widths: widths, words: cells.map { $0?.wide ?? 0 }, alignments: table.alignments, least: row == 0 ? 40 : 38) {
             ForEach(0..<cells.count, id: \.self) { c in
                 if let cell = cells[c], !cell.words.characters.isEmpty {
-                    Text(cell.words)
+                    (cell.pieces.map(PlainProse.text) ?? Text(cell.words))
                         .lineSpacing(2)
                         .multilineTextAlignment(table.alignments[c].textAlignment)
                         .modifier(SelectableUnlessLinked(linked: cell.linked))

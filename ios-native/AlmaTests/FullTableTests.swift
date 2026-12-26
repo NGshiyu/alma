@@ -29,7 +29,7 @@ final class FullTableTests: XCTestCase {
             func look(_ view: some View, fit: CGSize? = nil) -> UIImage {
                 // The header's old pin looks at the window's top.
                 shot(view.padding(.top, 130).frame(maxHeight: .infinity, alignment: .top)
-                    .environment(\.dynamicTypeSize, size).environment(\.colorScheme, dark ? .dark : .light), dark: dark, fit: fit)
+                    .environment(\.dynamicTypeSize, size).environment(\.colorScheme, dark ? .dark : .light), dark: dark, fit: fit, settles: markdown.contains("https://"))
             }
             let before = look(FullscreenStickyTableView(table: model, typeSize: size, minViewportWidth: room).fixedSize())
             // Its height is a guess until the last row is there.
@@ -51,12 +51,15 @@ final class FullTableTests: XCTestCase {
         }
     }
 
-    /// A web link has its site's icon before it: a picture, MarkdownUI's still.
-    func testASiteIconIsNotWords() throws {
+    override func setUp() async throws { PlainTableTests.putIcons() }
+
+    /// A web link has its site's icon before it, and is words all the same.
+    func testASitesIconIsBeforeItsLink() throws {
         let table = FullTable(try model("| site | n |\n| --- | --- |\n| https://alma.now/full | 1 |"), typeSize: .large)
-        XCTAssertFalse(table.plain)
-        XCTAssertNil(table.rows[1][0])
-        XCTAssertNotNil(table.rows[1][1])
+        XCTAssertTrue(table.plain)
+        XCTAssertEqual(table.sites, ["alma.now"])
+        XCTAssertEqual(table.rows[1][0]?.pieces?.map(\.site), ["alma.now"])
+        XCTAssertNil(try XCTUnwrap(table.rows[1][1]).pieces)
     }
 
     func testLooksAsItDid() throws { try same(.large, room: 750) }
