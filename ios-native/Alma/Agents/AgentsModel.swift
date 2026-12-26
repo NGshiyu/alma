@@ -3171,15 +3171,36 @@ final class AgentChatModel {
 
     /// What a `/model` or `/effort` just sent will make it, until the
     /// transcript says so itself.
-    func assume(model: String? = nil, effort: String? = nil) {
-        if let model { settings.model = model }
+    func assume(model: String? = nil, provider: String? = nil, effort: String? = nil) {
+        if let model {
+            settings.model = model
+            settings.modelProvider = provider
+        }
         if let effort { settings.effort = effort }
+    }
+
+    /// `assume` for a listed model just picked, by its id.
+    func assume(picked id: String, agent: String?) {
+        if agent == "opencode" { // the session says its two parts apart
+            let (provider, model) = AgentLaunch.opencodeSplit(id)
+            assume(model: model, provider: provider)
+        } else {
+            assume(model: AgentPickerState.assumed(id, aliases: settings.aliases))
+        }
+    }
+
+    /// `assume` for a level just picked; nil: the agent's default.
+    func assume(level: String?, agent: String?) {
+        if level == nil, agent == "opencode" { settings.effort = nil } else { assume(effort: level ?? "auto") }
     }
 
     /// The agent never took it: what was assumed for it goes back to how
     /// it was, unless something newer has been read since.
     func takeBack(_ assumed: HerdrAgentSettings, to before: HerdrAgentSettings) {
-        if settings.model == assumed.model { settings.model = before.model }
+        if settings.model == assumed.model, settings.modelProvider == assumed.modelProvider {
+            settings.model = before.model
+            settings.modelProvider = before.modelProvider
+        }
         if settings.effort == assumed.effort { settings.effort = before.effort }
     }
 
@@ -3369,6 +3390,8 @@ enum HerdrSendOutcome: Equatable {
 
     static func of(_ error: Error) -> Self {
         if error is DeliveryUnknown { return .maybeSent }
+        // Why OpenCode's model stays, in the computer's words: what to do instead.
+        if let e = error as? AgentError, e.code == "opencode_model" { return .notSent(e.message) }
         return .notSent(String(localized: "Not sent; it's back in the field: \(error.localizedDescription)"))
     }
 

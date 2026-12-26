@@ -377,8 +377,9 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// (`/skill:<name>`, omp's too) goes into the session as the user's
     /// message, and pi's `/model` switches at once or opens its list, which
     /// the chat shows as a question. The chat flipped to the terminal for
-    /// them (X: @Oxidane1).
-    func commandOpensScreen(_ message: String) -> Bool {
+    /// them (X: @Oxidane1). `hostSwitches`: the computer takes OpenCode's
+    /// `/model <model>` and `/effort <level>` itself (AgentLaunch.canSwitch).
+    func commandOpensScreen(_ message: String, hostSwitches: Bool = false) -> Bool {
         guard commandShowsOnScreen(message) else { return false }
         let m = message.drop { $0.isWhitespace }
         if agent == "pi" || agent == "omp", m.firstMatch(of: /^\/skill:\S/) != nil { return false }
@@ -388,6 +389,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         if agent == "omp", m.firstMatch(of: /^\/(?:switch|effort)(\s|$)/) != nil { return false }
         if agent == "grok", m.firstMatch(of: /^\/(?:model|effort)(\s|$)/) != nil { return false }
         if agent == "agy", m.firstMatch(of: /^\/(?:model|effort)\s+\S/) != nil { return false }
+        if agent == "opencode", hostSwitches, m.firstMatch(of: /^\/(?:model|effort)\s+\S+\s*$/) != nil { return false }
         // Codex switches at once with the model named, as Alma's own picker
         // names it: the chat flipped to the terminal (X: @Tomyu_2034).
         if agent == "codex", CodexModelSwitch.isSwitch(message) { return false }
@@ -1068,6 +1070,8 @@ enum HerdrQueue {
 struct HerdrAgentSettings: Equatable, Sendable {
     /// A model ID ("claude-opus-5-5") or the name `/model` printed ("Opus 5.5").
     var model: String?
+    /// The provider `model` is of, where the session says it apart (OpenCode).
+    var modelProvider: String?
     var effort: String?
     /// Whether the Mac reads them at all: one older than 0.4.383 doesn't.
     var known = false
@@ -1089,8 +1093,9 @@ struct HerdrAgentSettings: Equatable, Sendable {
     var contextTokens: Int?
     var contextWindow: Int?
 
-    init(model: String? = nil, effort: String? = nil, aliases: [String: String] = [:], configured: [String] = [], defaultModel: String? = nil, startModel: String? = nil, startEffort: String? = nil, contextTokens: Int? = nil, contextWindow: Int? = nil) {
+    init(model: String? = nil, modelProvider: String? = nil, effort: String? = nil, aliases: [String: String] = [:], configured: [String] = [], defaultModel: String? = nil, startModel: String? = nil, startEffort: String? = nil, contextTokens: Int? = nil, contextWindow: Int? = nil) {
         self.model = model
+        self.modelProvider = modelProvider
         self.effort = effort
         self.aliases = aliases
         self.configured = configured
@@ -1107,6 +1112,7 @@ struct HerdrAgentSettings: Equatable, Sendable {
             return s
         }
         model = text(j?["model"])
+        modelProvider = text(j?["modelProvider"])
         effort = text(j?["effort"])
         known = j != nil
         let models = j?["models"]
