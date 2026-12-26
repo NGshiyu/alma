@@ -1,4 +1,4 @@
-# 580: a model picked by hand had no visible way back
+# 584: a model picked by hand had no visible way back
 
 2026-12-26 · X: @0x0000001b · Desktop settings: tool, skill, memory and live translation models
 
