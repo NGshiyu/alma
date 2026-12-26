@@ -38,7 +38,7 @@ struct ThreadsView: View {
     @State private var removed: Set<String> = []
     /// The list's sections, kept across renders that change nothing in
     /// them (a push, a pop, a toast): postmortem/374.
-    @State private var listMemo = ObservedMemo<ListKey, ListSections>()
+    @State private var listMemo = LayoutMemos<ListKey, ListSections>()
     /// Select mode: the chats picked, nil when it is off (ThreadPickBar).
     @State private var picking: Set<String>?
     @AppStorage(MacScope.active("threads.later")) private var laterRaw = ""
@@ -310,7 +310,7 @@ struct ThreadsView: View {
     @State private var places = ListPlaces()
     /// The day the list's day names are told from.
     @State private var today = Calendar.current.startOfDay(for: .now)
-    @State private var linesMemo = ObservedMemo<LinesKey, ListLines>()
+    @State private var linesMemo = LayoutMemos<LinesKey, ListLines>()
     @State private var openLinesMemo = ObservedMemo<LinesKey, ListLines>()
     @State private var sectionsVersion = Counter()
     @State private var creatingBot = false
@@ -586,7 +586,7 @@ struct ThreadsView: View {
                           personalId: personalEntryShown ? PersonalThread.stored(for: app.pairing?.id) : nil,
                           projectScopeRaw: projectScopeRaw, spaceRaw: spaceRaw,
                           projectsSortRaw: projectsSortRaw, gtdSortRaw: gtdSortRaw)
-        return listMemo(key) { workOutSections() }
+        return listMemo[layout](key) { workOutSections() }
     }
 
     private func workOutSections() -> ListSections {
@@ -1970,7 +1970,7 @@ struct ThreadsView: View {
         let sections = listSections
         var key = LinesKey(version: sections.version, layout: layout, searching: searching, query: query.isEmpty, openId: nil,
                            collapsed: collapsed, revealed: revealed, leadFlips: leadFlips, projectFiltersRaw: projectFiltersRaw, later: later, today: today)
-        let plain = linesMemo(key) { workOutLines(sections, openId: nil) }
+        let plain = linesMemo[layout](key) { workOutLines(sections, openId: nil) }
         guard let open = path.first, !plain.chats.contains(open), sections.shown.contains(where: { $0.id == open }) else { return plain.lines }
         key.openId = open
         return openLinesMemo(key) { workOutLines(sections, openId: open) }.lines
@@ -3767,10 +3767,13 @@ final class ListPlaces {
     /// The top visible row, how far above the viewport's top it sits, and
     /// the offset. Rows not drawn yet are laid out by estimate, so an offset
     /// alone lands on other rows.
-    private var left: [String: (y: CGFloat, row: IndexPath?, delta: CGFloat)] = [:]
+    private typealias Place = (y: CGFloat, row: IndexPath?, delta: CGFloat)
+    private var left: [String: Place] = [:]
     /// Where the last switch put the list. Still there: nobody has scrolled
     /// since, up to the faces least of all.
     private var rested: CGFloat?
+    /// The place to go to, taken before the new rows are drawn.
+    private var ahead: AnyObject?
 
     func leave(_ layout: String, _ list: UIScrollView?) {
         guard let list else { return }
@@ -3779,12 +3782,18 @@ final class ListPlaces {
     }
 
     /// The new layout's rows are in the list after this turn of the loop.
+    /// They are drawn at the end of it, so by then the list has to be at its
+    /// new place: moved only afterwards, it drew a screenful where the old
+    /// layout had been, then another where this one belongs
+    /// (postmortem/611). The look after that stays: rows sized by estimate
+    /// until then can move the place by a little.
     func enter(_ layout: String, _ list: UIScrollView?) {
         guard let cv = list as? UICollectionView, let pin = Self.pin(cv) else { return }
         let y = cv.contentOffset.y
         let facesInView = pin > -cv.adjustedContentInset.top && y <= pin + 0.5
         guard !facesInView || rested.map({ abs(y - $0) < 1 }) ?? false else { return rested = nil }
         let place = left[layout]
+        if #available(iOS 18.0, *) { placeBeforeDrawing(cv, place, pin: pin) }
         DispatchQueue.main.async { [weak self, weak cv] in
             guard let self, let cv, cv.window != nil else { return }
             // Once for the rows, once more for those the first drew.
@@ -3794,6 +3803,27 @@ final class ListPlaces {
             }
             rested = cv.contentOffset.y
         }
+    }
+
+    /// Between SwiftUI's update, which puts the new rows in the list, and
+    /// the commit, which sizes and draws those in view.
+    @available(iOS 18.0, *)
+    private func placeBeforeDrawing(_ cv: UICollectionView, _ place: Place?, pin: CGFloat) {
+        let link = UIUpdateLink(view: cv)
+        let before = Self.rowCounts(cv)
+        link.addAction(to: .beforeCATransactionCommit) { [weak self, weak cv] link, _ in
+            link.isEnabled = false
+            self?.ahead = nil
+            // Still the old layout's rows: they must not be seen moving.
+            guard let cv, cv.window != nil, Self.rowCounts(cv) != before else { return }
+            cv.contentOffset.y = Self.target(cv, place, pin: pin)
+        }
+        ahead = link
+        link.isEnabled = true
+    }
+
+    private static func rowCounts(_ cv: UICollectionView) -> [Int] {
+        (0..<cv.numberOfSections).map { cv.numberOfItems(inSection: $0) }
     }
 
     /// The offset at which the titles reach the top: the end of the row
@@ -3812,18 +3842,29 @@ final class ListPlaces {
         return (ip, f.minY - s.contentOffset.y)
     }
 
-    private static func restore(_ cv: UICollectionView, _ place: (y: CGFloat, row: IndexPath?, delta: CGFloat)?, pin: CGFloat) {
-        var target = pin
-        if let place, place.y > pin {
-            target = place.y
-            if let ip = place.row, ip.section < cv.numberOfSections, ip.item < cv.numberOfItems(inSection: ip.section) {
-                cv.scrollToItem(at: ip, at: .top, animated: false)
-                cv.layoutIfNeeded()
-                if let a = cv.layoutAttributesForItem(at: ip) { target = max(pin, a.frame.minY - place.delta) }
-            }
+    private static func restore(_ cv: UICollectionView, _ place: Place?, pin: CGFloat) {
+        guard abs(target(cv, place, pin: pin) - cv.contentOffset.y) >= 0.5 else { return }
+        if let place, place.y > pin, let ip = place.row, has(cv, ip) {
+            cv.scrollToItem(at: ip, at: .top, animated: false)
+            cv.layoutIfNeeded()
         }
-        let bottom = max(-cv.adjustedContentInset.top, cv.contentSize.height + cv.adjustedContentInset.bottom - cv.bounds.height)
-        cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: min(target, bottom)), animated: false)
+        cv.setContentOffset(CGPoint(x: cv.contentOffset.x, y: target(cv, place, pin: pin)), animated: false)
+    }
+
+    /// The offset that puts the row it was left at back where it was, or
+    /// the titles at the top.
+    private static func target(_ cv: UICollectionView, _ place: Place?, pin: CGFloat) -> CGFloat {
+        var y = pin
+        if let place, place.y > pin {
+            y = place.y
+            if let ip = place.row, has(cv, ip), let a = cv.layoutAttributesForItem(at: ip) { y = max(pin, a.frame.minY - place.delta) }
+        }
+        let height = cv.collectionViewLayout.collectionViewContentSize.height
+        return min(y, max(-cv.adjustedContentInset.top, height + cv.adjustedContentInset.bottom - cv.bounds.height))
+    }
+
+    private static func has(_ cv: UICollectionView, _ ip: IndexPath) -> Bool {
+        ip.section < cv.numberOfSections && ip.item < cv.numberOfItems(inSection: ip.section)
     }
 }
 

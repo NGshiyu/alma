@@ -53,6 +53,25 @@ final class ObservedMemo<Key: Equatable, Value> {
     }
 }
 
+/// A memo for each layout of the list. With one for all three, every switch
+/// put another layout in it, so each worked its rows out again from every
+/// chat, although nothing had changed since it was last shown
+/// (postmortem/611). A layout that is not on the screen only marks its rows
+/// stale when a chat changes; nothing is worked out until it is shown.
+@MainActor
+final class LayoutMemos<Key: Equatable, Value> {
+    private var kept: [ThreadsLayout: ObservedMemo<Key, Value>] = [:]
+
+    init() {}
+
+    subscript(_ layout: ThreadsLayout) -> ObservedMemo<Key, Value> {
+        if let memo = kept[layout] { return memo }
+        let memo = ObservedMemo<Key, Value>()
+        kept[layout] = memo
+        return memo
+    }
+}
+
 /// How many times any `ObservedMemo` worked its value out (tests).
 @MainActor
 enum MemoStats {
