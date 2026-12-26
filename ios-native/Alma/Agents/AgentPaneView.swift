@@ -1667,12 +1667,15 @@ private struct AgentChatView: View {
                         .transition(.opacity)
                 }
                 VStack(spacing: 8) {
-                    if !model.queued.isEmpty {
-                        AgentQueuedStack(queued: model.queued, sendNow: HerdrQueue.sendNowKeys(pane.agent, model.queued).map { keys in
+                    if !model.chips.isEmpty {
+                        AgentQueuedStack(queued: model.chips, sendNow: HerdrQueue.sendNowKeys(pane.agent, model.queued).map { keys in
                             { [agents, pane] in
                                 do { try await agents.sendKeys(pane, keys) } catch { Haptics.notify(.error) }
                             }
-                        }).transition(.floatUp)
+                        })
+                        // With motion reduced the chip stands in for the
+                        // bubble, and the bubble for the chip, at once.
+                        .transition(reduceMotion ? .identity : .floatUp)
                     }
                     // With the keyboard up the composer has the room: the
                     // strips wait under it (X: @Orz_C).
@@ -1785,7 +1788,7 @@ private struct AgentChatView: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { composerFrame = $0 }
                 }
                 .animation(Motion.settle, value: pane.agentStatus)
-                .animation(Motion.settle, value: model.queued.isEmpty)
+                .animation(reduceMotion ? nil : Motion.settle, value: model.waiting.isEmpty)
                 .animation(Motion.settle, value: restart?.phase)
                 .animation(Motion.settle, value: subagents.isEmpty)
                 .animation(Motion.settle, value: showsWorking)
@@ -1832,14 +1835,25 @@ private struct AgentChatView: View {
         .overlay { ChristmasSnow(greeted: model.greeting.said) }
         // A send's words fly from the composer to their bubble, over both.
         .overlay {
-            SendFlightLayer(flight: model.flight, bubble: SendFlightBubble(inset: CGSize(width: 14, height: 10), radius: Theme.Radius.bubble, fill: Theme.Bubble.user)) { words in
-                LinkedText(text: words)
-                    .font(.message)
-                    .foregroundStyle(Theme.Bubble.userText)
-                    .tint(Theme.Bubble.userText)
+            ZStack {
+                let joins = model.flight.key.map(model.asChip.contains) == true
+                SendFlightLayer(flight: model.flight, bubble: joins ? .queued : .sent) { words in
+                    if joins {
+                        Text(words).font(.subheadline).foregroundStyle(Theme.Text.secondary).lineLimit(3)
+                    } else {
+                        LinkedText(text: words)
+                            .font(.message)
+                            .foregroundStyle(Theme.Bubble.userText)
+                            .tint(Theme.Bubble.userText)
+                    }
+                }
+                // And on from there: into the queue, and out of it.
+                BubbleHandoverLayer(handover: model.handover) { [list] in list.toCome }
             }
             .ignoresSafeArea()
         }
+        .environment(model.flight)
+        .environment(model.handover)
         // Sunk, the pane's safe area ends higher in the home indicator's
         // strip, and the band's bar rests on it, its frame reaching as low
         // as its glass. On iOS 26.1+ a bar takes touches only inside the
@@ -2109,7 +2123,7 @@ private struct AgentChatView: View {
             try? await Task.sleep(for: .seconds(8))
             if stopTap == tap, stopping { withAnimation(Motion.snappy) { stopping = false } }
         }
-        let sent = model.items.filter { $0.kind == .user }.suffix(6).compactMap(\.text) + model.queued.map(\.text)
+        let sent = model.items.filter { $0.kind == .user }.suffix(6).compactMap(\.text) + model.waiting.map(\.text)
         stopRun?.cancel()
         stopRun = Task {
             do {
@@ -2348,7 +2362,7 @@ private struct AgentChatView: View {
     /// person sent since): what the reply chips offer to answer.
     /// The reply chips over the composer, once the turn is over.
     private var replies: [String] {
-        guard pane.agentStatus != .working, pane.agentStatus != .blocked else { return [] }
+        guard pane.agentStatus != .working, pane.agentStatus != .blocked, !onItsWay else { return [] }
         return AgentReplies.chips(suggestion: suggestion, replies: chipsWritten)
     }
 
@@ -2385,8 +2399,13 @@ private struct AgentChatView: View {
 
     /// Ship over the composer: the agent's turn ended on its own message.
     private var ships: Bool {
-        pane.agent != nil && pane.agentStatus != .working && pane.agentStatus != .blocked && lastReply != nil
+        pane.agent != nil && pane.agentStatus != .working && pane.agentStatus != .blocked && lastReply != nil && !onItsWay
     }
+
+    /// A message is on its way. What is offered answers the turn before it:
+    /// the box is empty the moment it goes, and the offers came back under it
+    /// and pushed the page up for as long as the send took.
+    private var onItsWay: Bool { !model.sending.isEmpty || !model.queued.isEmpty }
 
     private var lastReply: String? {
         guard let i = model.items.lastIndex(where: { $0.kind == .assistant }) else { return nil }
@@ -2403,7 +2422,7 @@ private struct AgentChatView: View {
     /// there started an earlier turn.
     private var turnStart: Date? {
         if statusLine?.elapsed != nil, let elapsedFrom { return elapsedFrom }
-        return model.items.last { $0.kind == .user && !$0.queued }?.time
+        return model.turnAsked
     }
 
     /// What the agent is doing right now: its last tool call while that
@@ -2444,7 +2463,7 @@ private struct AgentChatView: View {
         let working = turnWorking
         let derived = derivedCache.compute(
             items: model.items,
-            sending: model.sending,
+            sending: model.chatSending,
             turns: model.turns,
             recaps: model.recaps,
             split: split,
@@ -2468,7 +2487,8 @@ private struct AgentChatView: View {
             held: derived.held,
             liveThoughtID: derived.liveThoughtID,
             working: working,
-            sending: model.sending,
+            sending: model.chatSending,
+            sentAs: model.sentAs,
             hasOlder: model.hasOlder,
             loadingOlder: model.loadingOlder,
             failure: failure,
@@ -2487,6 +2507,7 @@ private struct AgentChatView: View {
             app: app,
             lightbox: lightbox,
             flight: model.flight,
+            handover: model.handover,
             arrivals: model.arrivals,
             paneID: model.paneID,
             computer: computer,
@@ -2540,7 +2561,7 @@ private struct AgentChatView: View {
         .sendRippleHost(ripple)
         .touchRippleHost(touchRipples)
         .devRippleTimer { ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY)) }
-        .onChange(of: model.sending.map(\.id)) { old, new in
+        .onChange(of: model.chatSending.map(\.id)) { old, new in
             turnOpeners.formIntersection(new)
             if !turnWorking { turnOpeners.formUnion(Set(new).subtracting(old)) }
         }
@@ -2659,7 +2680,15 @@ private struct AgentChatView: View {
 
     private var showsEndArrow: Bool { !atBottom && !model.items.isEmpty }
 
-    private var showsHideKeyboard: Bool { !finding && HideKeyboardButton.shows }
+    /// Not over the message just sent: at the end of the page it stands
+    /// where the button does, and came down under it. The page can be
+    /// tapped or dragged there to put the keyboard away.
+    private var showsHideKeyboard: Bool {
+        !finding && HideKeyboardButton.shows && !(atBottom && endsWithMine)
+    }
+
+    /// The last thing in the chat is the user's.
+    private var endsWithMine: Bool { !model.chatSending.isEmpty || model.items.last?.kind == .user }
 
     /// The chips' line, when the ↓ fits at its end beside them.
     private var arrowLane: CGRect? {
@@ -3663,8 +3692,8 @@ extension View {
 extension AnyTransition {
     /// Floating chrome arriving from, and leaving toward, the bottom edge.
     static var floatUp: AnyTransition { .asymmetric(insertion: floatUpIn, removal: floatUpOut) }
-    static var floatUpIn: AnyTransition { .offset(y: 24).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .bottom)) }
-    static var floatUpOut: AnyTransition { .offset(y: 12).combined(with: .opacity) }
+    static var floatUpIn: AnyTransition { UIAccessibility.isReduceMotionEnabled ? .opacity : .offset(y: 24).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .bottom)) }
+    static var floatUpOut: AnyTransition { UIAccessibility.isReduceMotionEnabled ? .opacity : .offset(y: 12).combined(with: .opacity) }
 }
 
 /// The agent's pending question and its choices, as buttons.

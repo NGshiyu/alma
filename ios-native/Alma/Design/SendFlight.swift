@@ -42,6 +42,19 @@ final class SendFlight {
     /// The marks lie behind the words alone, in a bubble that shows already
     /// (one with a quote over them): no pill comes in round these.
     @ObservationIgnored private(set) var bare = false
+    /// The words and their pill as last drawn: where another bubble takes
+    /// over from this one (BubbleHandover).
+    @ObservationIgnored fileprivate(set) var drawn: Drawn?
+
+    struct Drawn {
+        /// The pill, in the window.
+        var box: CGRect
+        /// How wide the words in it are set.
+        var words: CGFloat
+        /// How much of its padding and of its fill has come in, 0 to 1.
+        var grown: CGFloat
+        var filled: CGFloat
+    }
 
     private struct Mark { weak var view: UIView? }
 
@@ -86,6 +99,7 @@ final class SendFlight {
         key = nil
         marks = []
         seen = nil
+        drawn = nil
         bare = false
         Task { @MainActor [weak self] in
             // No bubble to fly to: drop the words rather than leave them.
@@ -128,6 +142,7 @@ final class SendFlight {
             key = nil
             marks = []
             seen = nil
+            drawn = nil
             field = nil
         }
     }
@@ -141,6 +156,8 @@ struct SendFlightBubble {
     /// The bubble's type, where it isn't the field's: its point size, and the
     /// room it puts between lines. The words shrink into it on their way.
     var type: (size: CGFloat, leading: CGFloat)?
+    /// Of glass over the page rather than filled.
+    var glass = false
 
     init(inset: CGSize, corners: RectangleCornerRadii, fill: Color, type: (size: CGFloat, leading: CGFloat)? = nil) {
         self.inset = inset
@@ -149,8 +166,27 @@ struct SendFlightBubble {
         self.type = type
     }
 
-    init(inset: CGSize, radius: CGFloat, fill: Color) {
-        self.init(inset: inset, corners: RectangleCornerRadii(topLeading: radius, bottomLeading: radius, bottomTrailing: radius, topTrailing: radius), fill: fill)
+    init(inset: CGSize, radius: CGFloat, fill: Color, type: (size: CGFloat, leading: CGFloat)? = nil) {
+        self.init(inset: inset, corners: RectangleCornerRadii(topLeading: radius, bottomLeading: radius, bottomTrailing: radius, topTrailing: radius), fill: fill, type: type)
+    }
+
+    /// The pill comes in round the words once they are under way, and has
+    /// its full padding by the time they arrive.
+    static func grown(_ rise: CGFloat) -> CGFloat { smoothstep(0.3, 0.8, rise) }
+    static func filled(_ rise: CGFloat) -> CGFloat { smoothstep(0.25, 0.6, rise) }
+
+    private static func smoothstep(_ a: CGFloat, _ b: CGFloat, _ x: CGFloat) -> CGFloat {
+        let t = min(max((x - a) / (b - a), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+
+    /// The pill as drawn round words in `box`, `rise` of the way there.
+    func drawn(_ rise: CGFloat, words box: CGRect) -> SendFlight.Drawn {
+        let grown = Self.grown(rise), scale = Self.scale(takeoff: takeoff, rise: rise)
+        return SendFlight.Drawn(
+            box: CGRect(x: box.minX - inset.width * grown, y: box.minY - inset.height * grown,
+                        width: box.width * scale + inset.width * grown * 2, height: box.height * scale + inset.height * grown * 2),
+            words: box.width, grown: grown, filled: Self.filled(rise))
     }
 
     /// How much larger than the bubble's the field's type is
@@ -244,6 +280,7 @@ private struct SendFlightWords<Words: View>: View {
             let time = clock.tick(context.date.timeIntervalSinceReferenceDate, found: row != nil,
                                   held: falls && field.maxY < launch.from.maxY + 1)
             let box = SendFlightPath.box(time, from: launch.from, field: field, row: falls ? row?.drawn : row?.rest, falls: falls, takeoff: bubble.takeoff)
+            let _ = flight.drawn = bubble.drawn(time.rise, words: box)
             SendFlightFrame(rise: time.rise, box: box.offsetBy(dx: -origin.x, dy: -origin.y), bubble: bubble, bare: bare, words: words)
                 .onChange(of: time.landed) { _, landed in
                     if landed { flight.land(launch.id) }
@@ -382,10 +419,8 @@ private struct SendFlightFrame<Words: View>: View {
     let words: Words
 
     var body: some View {
-        // The pill comes in round the words once they are under way, and
-        // has its full padding by the time they arrive.
-        let grow = Self.smoothstep(0.3, 0.8, rise)
-        let shown = Self.smoothstep(0.25, 0.6, rise)
+        let grow = SendFlightBubble.grown(rise)
+        let shown = SendFlightBubble.filled(rise)
         let inset = CGSize(width: bubble.inset.width * grow, height: bubble.inset.height * grow)
         // Set in the bubble's type and drawn larger on the way, not set
         // anew at each size: the letters keep their places, and the last
@@ -399,17 +434,16 @@ private struct SendFlightFrame<Words: View>: View {
             .padding(.vertical, inset.height / scale)
             .background {
                 if !bare {
-                    UnevenRoundedRectangle(cornerRadii: bubble.corners.scaled(1 / scale), style: .continuous)
-                        .fill(bubble.fill.opacity(shown))
+                    let pill = UnevenRoundedRectangle(cornerRadii: bubble.corners.scaled(1 / scale), style: .continuous)
+                    if bubble.glass {
+                        Color.clear.floatingChrome(pill, interactive: false).opacity(shown)
+                    } else {
+                        pill.fill(bubble.fill.opacity(shown))
+                    }
                 }
             }
             .scaleEffect(scale, anchor: .topLeading)
             .offset(x: box.minX - inset.width, y: box.minY - inset.height)
-    }
-
-    static func smoothstep(_ a: CGFloat, _ b: CGFloat, _ x: CGFloat) -> CGFloat {
-        let t = min(max((x - a) / (b - a), 0), 1)
-        return t * t * (3 - 2 * t)
     }
 }
 
@@ -424,7 +458,7 @@ private extension RectangleCornerRadii {
 /// while one flies, so it never re-renders anything.
 @MainActor
 final class SendFlightOrigin {
-    fileprivate(set) weak var mark: UIView?
+    weak var mark: UIView?
 
     nonisolated init() {}
 
@@ -440,7 +474,7 @@ extension View {
 }
 
 /// An empty view the size of what it lies behind, to ask where that is.
-private struct SendFlightMark: UIViewRepresentable {
+struct SendFlightMark: UIViewRepresentable {
     let made: (UIView) -> Void
 
     func makeUIView(context: Context) -> UIView {
@@ -455,7 +489,7 @@ private struct SendFlightMark: UIViewRepresentable {
 
 extension UIView {
     /// In a window, and not in a cell a list has put aside.
-    fileprivate var isOnPage: Bool {
+    var isOnPage: Bool {
         guard window != nil else { return false }
         return sequence(first: self, next: \.superview).allSatisfy { !$0.isHidden }
     }

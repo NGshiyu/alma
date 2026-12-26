@@ -458,6 +458,55 @@ private struct PressLook: ViewModifier {
     }
 }
 
+/// What stands on its foot and grows upwards: its pieces are placed, and move,
+/// against the foot. SwiftUI animates a piece against the top of what holds
+/// it, and that top is moved in one frame as this grows: what was to stay
+/// jumped with it and came gliding back (postmortem/629).
+struct FootAnchored<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        FootRoom {
+            // No height, at the foot: it stays where it is however tall the
+            // content gets.
+            FootHung { content }.geometryGroup()
+        }
+    }
+}
+
+private extension VerticalAlignment {
+    private enum Height: AlignmentID {
+        static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height }
+    }
+    /// How far what hangs from a foot reaches above it.
+    static let aboveFoot = VerticalAlignment(Height.self)
+}
+
+private struct FootRoom: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let d = subviews.first?.dimensions(in: proposal) else { return .zero }
+        return CGSize(width: d.width, height: d[.aboveFoot])
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .topLeading, proposal: proposal)
+    }
+}
+
+private struct FootHung: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: subviews.first?.sizeThatFits(proposal).width ?? 0, height: 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .bottomLeading, proposal: proposal)
+    }
+
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? {
+        guide == .aboveFoot ? subviews.first?.sizeThatFits(proposal).height : nil
+    }
+}
+
 /// `bottomBand`. The edge effect is drawn under a bar and shaped by what
 /// the bar holds (an empty or clear bar gets none), so the band itself
 /// is the bar, as the header is at the top. Inside a bar the composer's

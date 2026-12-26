@@ -2488,7 +2488,13 @@ final class AgentChatModel {
     private(set) var settings = HerdrAgentSettings()
     /// Sent from the phone and shown at once, before the transcript or the
     /// queue has it: a slow tunnel must not make a sent message look lost.
-    private(set) var sending: [HerdrChatItem] = []
+    private(set) var sending: [HerdrChatItem] = [] {
+        didSet { if !asChip.isEmpty { asChip.formIntersection(sending.map(\.id)) } }
+    }
+    /// Those of `sending` that went out while others waited in the agent's
+    /// queue: each is the last of these from the press of Send on, not a
+    /// message of the chat that moves there a second later.
+    private(set) var asChip: Set<String> = []
     /// The last row the chat held when each shown message was sent (by
     /// its id): a fresh page has the message only after that row.
     @ObservationIgnored private var sentAfter: [String: String] = [:]
@@ -2497,6 +2503,35 @@ final class AgentChatModel {
     private(set) var sendSeq = 0
     /// The sent words flying from the composer to their bubble.
     let flight = SendFlight()
+    /// The same bubble going on: into the queue, and out of it.
+    let handover = BubbleHandover()
+    /// What a message of the transcript or the queue was shown as when it
+    /// went out from here, by its id there: one message is one row from the
+    /// press of Send on (postmortem/629).
+    private(set) var sentAs: [String: String] = [:]
+    /// The queue as the Mac last said it. `queued` is less those the
+    /// transcript has already: it says the one before the other.
+    @ObservationIgnored private var saidQueued: [HerdrQueuedMessage] = []
+    /// Queued messages the transcript took in, which the queue may still have.
+    @ObservationIgnored private var takenIn: [TakenIn] = []
+    static let takenHold: Duration = .seconds(1)
+    /// Those of `queued` the queue has let go of and the transcript doesn't
+    /// have yet, by their ids there, till when they are kept: the agent
+    /// writes that down first, and the message itself a moment later (Claude
+    /// Code: 15 ms as a rule, a second at the worst).
+    @ObservationIgnored private var letGo: [String: ContinuousClock.Instant] = [:]
+    @ObservationIgnored private var letSeq = 0
+    @ObservationIgnored private var settling: Task<Void, Never>?
+    static let letHold: Duration = .milliseconds(600)
+
+    /// By its words: agy counts its queue's ids from the front, so they are
+    /// others once one has left.
+    struct TakenIn {
+        let words: String
+        /// How many with these words the queue had, this one among them.
+        let had: Int
+        let until: ContinuousClock.Instant
+    }
     /// How many items at the front came from "Load earlier". The view lays
     /// those out lazily; the boundary never moves as new items arrive.
     private(set) var olderCount = 0
@@ -2978,7 +3013,7 @@ final class AgentChatModel {
                 end = max(end, page.end)
             }
             shownSession = session
-            setQueued(decoded.queued)
+            setQueued(decoded.queued, fresh: replaced)
             hasServerTodos = decoded.hasServerTodos
             if decoded.hasServerTodos {
                 todos = decoded.todos
@@ -3189,11 +3224,157 @@ final class AgentChatModel {
         return has(id)
     }
 
-    private func setQueued(_ list: [HerdrQueuedMessage]) {
-        guard list != queued else { return }
-        let known = Set(queued.map(\.id))
-        queued = list
-        for q in list where !known.contains(q.id) { arrived(AgentQueuedStack.display(q.text)) }
+    /// What waits over the composer: the agent's queue, and after it what was
+    /// just sent to join it.
+    var waiting: [HerdrQueuedMessage] {
+        guard !asChip.isEmpty else { return queued }
+        return queued + sending.filter { asChip.contains($0.id) }.map { HerdrQueuedMessage(id: $0.id, text: $0.text ?? "") }
+    }
+
+    /// What is shown as sent among the messages.
+    var chatSending: [HerdrChatItem] { asChip.isEmpty ? sending : sending.filter { !asChip.contains($0.id) } }
+
+    /// The one bubble a waiting message is, whatever the agent calls it.
+    func chipKey(_ id: String) -> String { sentAs[id] ?? id }
+
+    /// `waiting` as the stack shows it.
+    var chips: [AgentQueuedStack.Chip] { waiting.map { .init(id: chipKey($0.id), text: $0.text) } }
+
+    /// The Mac says `list` is what waits. `fresh`: the conversation was read
+    /// anew with it, so it has what the queue let go of.
+    private func setQueued(_ list: [HerdrQueuedMessage], fresh: Bool = false) {
+        saidQueued = list
+        let now = ContinuousClock.now
+        let (told, taken) = Self.untaken(list, takenIn, now: now)
+        takenIn = taken
+        let was = queued, keys = was.map { chipKey($0.id) }
+        let pairs = Self.paired(was, told, sent: sending.map { Self.normalized($0.text ?? "") })
+        var next = told, names = sentAs, still: [String: ContinuousClock.Instant] = [:]
+        for q in was { names[q.id] = nil }
+        // Said by its id, one message can have the id another had before it.
+        for (j, q) in told.enumerated() { if let i = pairs[j] { names[q.id] = keys[i] == q.id ? nil : keys[i] } }
+        var used = Set(names.values).union(pairs.values.map { keys[$0] })
+        let stays = Set(pairs.values)
+        for i in was.indices where !fresh && !stays.contains(i) {
+            let until = letGo[was[i].id] ?? now + Self.letHold
+            guard until > now else { continue }
+            var old = was[i]
+            if letGo[old.id] == nil {
+                old = HerdrQueuedMessage(id: "left-\(letSeq)", text: old.text, sendKeys: old.sendKeys)
+                letSeq += 1
+            }
+            next.insert(old, at: min(i, next.count))
+            still[old.id] = until
+            names[old.id] = keys[i]
+            used.insert(keys[i])
+        }
+        let new = told.indices.filter { pairs[$0] == nil }.map { told[$0] }
+        for q in new {
+            names[q.id] = nil
+            if used.contains(q.id) {
+                names[q.id] = "\(q.id)#\(letSeq)"
+                letSeq += 1
+            }
+        }
+        letGo = still
+        if next != queued { queued = next }
+        let here = Set(next.map(\.id))
+        names = names.filter { here.contains($0.key) || index[$0.key] != nil }
+        if names != sentAs { sentAs = names }
+        for q in new {
+            let chips = asChip
+            guard let id = arrived(q.id, AgentQueuedStack.display(q.text)), !chips.contains(id) else { continue }
+            handover.move(from: .init(place: .chat, key: id), to: .init(place: .queue, key: id), text: q.text, flight: flight)
+        }
+        settle()
+    }
+
+    /// Looks at the queue again once what was kept from showing, or kept
+    /// showing, no longer is.
+    private func settle() {
+        settling?.cancel()
+        settling = nil
+        guard let at = (takenIn.map(\.until) + letGo.values).min() else { return }
+        settling = Task { [weak self] in
+            try? await Task.sleep(until: at, clock: .continuous)
+            guard !Task.isCancelled, let self else { return }
+            self.setQueued(self.saidQueued)
+        }
+    }
+
+    /// Which of `was` each of `list` is, by their places there. By its words
+    /// before its id: agy's ids count from the front, so one message has the
+    /// id another had a moment ago. `sent`: the words on their way there.
+    static func paired(_ was: [HerdrQueuedMessage], _ list: [HerdrQueuedMessage], sent: [String] = []) -> [Int: Int] {
+        guard !was.isEmpty, !list.isEmpty else { return [:] }
+        let had = was.map { normalized($0.text) }, words = list.map { normalized($0.text) }
+        var free = Array(was.indices), out: [Int: Int] = [:]
+        func pass(_ same: (Int, Int) -> Bool) {
+            for j in list.indices where out[j] == nil {
+                guard let at = free.firstIndex(where: { same($0, j) }) else { continue }
+                out[j] = free.remove(at: at)
+            }
+        }
+        pass { was[$0].id == list[$1].id && had[$0] == words[$1] }
+        pass { had[$0] == words[$1] }
+        // Said another way: agy cuts a line short.
+        pass { was[$0].id == list[$1].id && !sent.contains(words[$1]) }
+        return out
+    }
+
+    /// `list` less those the transcript has already, and which of these the
+    /// queue may go on having.
+    static func untaken(_ list: [HerdrQueuedMessage], _ taken: [TakenIn], now: ContinuousClock.Instant) -> (shown: [HerdrQueuedMessage], taken: [TakenIn]) {
+        guard !taken.isEmpty else { return (list, []) }
+        let words = list.map { normalized($0.text) }
+        let still = taken.filter { t in t.until > now && words.count { $0 == t.words } >= t.had }
+        var out = Set<Int>()
+        for t in still {
+            if let i = words.indices.first(where: { words[$0] == t.words && !out.contains($0) }) { out.insert(i) }
+        }
+        return (list.indices.filter { !out.contains($0) }.map { list[$0] }, still)
+    }
+
+    /// The transcript has one of the queued messages: it is out of the queue
+    /// now, whatever the Mac still says of it for a moment, and its bubble
+    /// comes from where it waited. False: it wasn't one of these.
+    private func tookIn(_ item: HerdrChatItem) -> Bool {
+        guard !queued.isEmpty else { return false }
+        let words = Self.normalized(item.text ?? "")
+        let exact = queued.firstIndex { Self.normalized($0.text) == words }
+        var at = exact
+        // Reworded, it is the one the queue has just let go of.
+        if at == nil, !letGo.isEmpty, !sending.contains(where: { Self.normalized($0.text ?? "") == words }) {
+            at = queued.firstIndex { letGo[$0.id] != nil }
+        }
+        guard let at else { return false }
+        let q = queued[at], key = chipKey(q.id)
+        var gone: Set<String> = [q.id]
+        // Several that waited are taken in as one message.
+        if exact == nil { gone.formUnion(queued.filter { letGo[$0.id] != nil && words.contains(Self.normalized($0.text)) }.map(\.id)) }
+        queued.removeAll { gone.contains($0.id) }
+        var names = sentAs.filter { !gone.contains($0.key) }
+        names[item.id] = key
+        sentAs = names
+        if letGo[q.id] == nil {
+            let had = saidQueued.count { Self.normalized($0.text) == words } - takenIn.count { $0.words == words && $0.until > .now }
+            takenIn.append(TakenIn(words: words, had: had, until: .now + Self.takenHold))
+        }
+        letGo = letGo.filter { !gone.contains($0.key) }
+        settle()
+        leftQueue(key, item)
+        return true
+    }
+
+    private func leftQueue(_ key: String, _ item: HerdrChatItem) {
+        handover.move(from: .init(place: .queue, key: key), to: .init(place: .chat, key: key), text: item.text ?? "", flight: flight)
+    }
+
+    private func pruneSentAs() {
+        guard !sentAs.isEmpty else { return }
+        let here = Set(queued.map(\.id))
+        let kept = sentAs.filter { index[$0.key] != nil || here.contains($0.key) }
+        if kept.count != sentAs.count { sentAs = kept }
     }
 
     /// What a `/model` or `/effort` just sent will make it, until the
@@ -3235,7 +3416,11 @@ final class AgentChatModel {
     func send(_ text: String) -> String {
         let item = HerdrChatItem(sending: text)
         sentAfter[item.id] = items.last?.id
+        if !working { asked = item.time }
+        // A picture, a quote or a command isn't one of the queue's lines.
+        let joins = !waiting.isEmpty && !text.hasPrefix("/") && BubbleHandover.words(text) != nil
         sending.append(item)
+        if joins { asChip.insert(item.id) }
         sendSeq += 1
         appendCount += 1
         return item.id
@@ -3274,22 +3459,37 @@ final class AgentChatModel {
         }
     }
 
+    /// When a message last went to the agent at rest.
+    @ObservationIgnored private var asked: Date?
+
+    /// When the turn now at work was asked for. The agent is at work a
+    /// moment before the transcript has the message that set it to work, and
+    /// the last one there started the turn before: its age stood in the bar
+    /// for that moment (5:10, then 0:01).
+    var turnAsked: Date? {
+        [items.last { $0.kind == .user && !$0.queued }?.time, asked].compactMap { $0 }.max()
+    }
+
     /// The Mac didn't take it.
     func unsend(_ id: String) {
         sending.removeAll { $0.id == id }
     }
 
-    /// The real message is here: the one shown for it goes. The transcript
-    /// may have reworded it (a paste, a path), so failing a match the
-    /// oldest one goes.
-    private func arrived(_ text: String?) {
-        guard !sending.isEmpty else { return }
+    /// The real message is here, as `id`: the one shown for it goes, and
+    /// `sentAs` says it is the same. The transcript may have reworded it (a
+    /// paste, a path), so failing a match the oldest one goes, unless it is
+    /// one the agent had queued: that one is taken in, and what was sent
+    /// since is still on its way. Returns what it was shown as.
+    @discardableResult
+    private func arrived(_ id: String, _ text: String?) -> String? {
+        guard !sending.isEmpty else { return nil }
         let key = Self.normalized(text ?? "")
-        if let i = sending.firstIndex(where: { Self.normalized($0.text ?? "") == key }) {
-            sending.remove(at: i)
-        } else if text != nil {
-            sending.removeFirst()
-        }
+        var at = sending.firstIndex { Self.normalized($0.text ?? "") == key }
+        if at == nil, text != nil, !queued.contains(where: { $0.id != id && Self.normalized($0.text) == key }) { at = 0 }
+        guard let at else { return nil }
+        let was = sending.remove(at: at).id
+        sentAs[id] = was
+        return was
     }
 
     /// A message as compared, however the agent wrote it down: Claude Code
@@ -3335,9 +3535,14 @@ final class AgentChatModel {
         items = list
         arrivals.at = [:]
         index = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($1.id, $0) })
-        let kept = Self.unmatched(sending, in: list, after: sentAfter)
-        if kept.count != sending.count { sending = kept }
-        sentAfter = sentAfter.filter { id, _ in kept.contains { $0.id == id } }
+        pruneSentAs()
+        let had = Self.matched(sending, in: list, after: sentAfter, taken: Set(sentAs.keys))
+        if !had.isEmpty {
+            // A command is a notice there, drawn another way.
+            for (sent, i) in had where list[i].kind == .user { sentAs[list[i].id] = sent }
+            sending.removeAll { had[$0.id] != nil }
+        }
+        sentAfter = sentAfter.filter { id, _ in sending.contains { $0.id == id } }
     }
 
     /// The shown messages a fresh page doesn't have yet. A shown message is
@@ -3349,17 +3554,25 @@ final class AgentChatModel {
     /// opened on minutes later, so its sent bubble stayed at the bottom
     /// under the agent's work — the message twice.
     static func unmatched(_ sending: [HerdrChatItem], in list: [HerdrChatItem], after: [String: String]) -> [HerdrChatItem] {
-        guard !sending.isEmpty else { return sending }
+        let had = matched(sending, in: list, after: after)
+        return sending.filter { had[$0.id] == nil }
+    }
+
+    /// Which of `list` each shown message is, by its id. `taken`: rows that
+    /// stand for a message sent before.
+    static func matched(_ sending: [HerdrChatItem], in list: [HerdrChatItem], after: [String: String], taken: Set<String> = []) -> [String: Int] {
         var used = Set<Int>()
-        return sending.filter { s in
+        var out: [String: Int] = [:]
+        for s in sending {
             var from = 0
             if let anchor = after[s.id], let i = list.firstIndex(where: { $0.id == anchor }) { from = i + 1 }
             guard from < list.count,
-                  let hit = list[from...].indices.first(where: { !used.contains($0) && stands(list[$0], for: s.text ?? "") })
-            else { return true }
+                  let hit = list[from...].indices.first(where: { !used.contains($0) && !taken.contains(list[$0].id) && stands(list[$0], for: s.text ?? "") })
+            else { continue }
             used.insert(hit)
-            return false
+            out[s.id] = hit
         }
+        return out
     }
 
     private func upsert(_ item: HerdrChatItem) {
@@ -3368,7 +3581,12 @@ final class AgentChatModel {
         } else {
             index[item.id] = items.count
             items.append(item)
-            if item.kind == .user { arrived(item.text) } else if item.command == "input" { ran(item) }
+            if item.kind == .user {
+                // The queue's first: of the same words said twice, the one
+                // that waited is the one taken in.
+                let chips = asChip
+                if !tookIn(item), let was = arrived(item.id, item.text), chips.contains(was) { leftQueue(was, item) }
+            } else if item.command == "input" { ran(item) }
         }
     }
 }

@@ -42,7 +42,10 @@ import SwiftUI
 /// what PUT/DELETE /api/herdr/scheduled-send set, in the snapshot.
 /// ALMA_DEV_HERDR_ECHO=1: a message sent goes as on a real Mac — the pane
 /// turns working 1.5s on, the transcript has the message 1.5s after that,
-/// a reply follows 2.5s later and the pane is done.
+/// a reply follows 2.5s later and the pane is done. =queue: the agent works
+/// on, and what is sent meanwhile waits in its queue; it takes one in every
+/// few seconds, and has it in the transcript a moment before the queue
+/// lets it go. ALMA_DEV_HERDR_ECHO_NEW=1: nothing was said before.
 /// Rewind's points, preview and rewind answer for every chat (rewindRoute).
 /// ALMA_DEV_TRANSLATE_URL=<alma-server>: live translation is asked of it;
 /// =fake: the stand-in answers "（译）" + the text itself.
@@ -1207,7 +1210,16 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     }
     private var snapshotSeq: Double = 1
     private let lock = NSLock()
-    private static let echo = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ECHO"] == "1"
+    private static let echoQueues = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ECHO"] == "queue"
+    private static let echo = echoQueues || ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ECHO"] == "1"
+    /// What waits for each pane's agent (ALMA_DEV_HERDR_ECHO=queue).
+    private var echoWaits: [String: [HerdrQueuedMessage]] = [:]
+
+    /// A pane's queue, as its computer sends it.
+    func queue(_ list: [HerdrQueuedMessage], in pane: String) {
+        let msg: JSONValue = ["type": "queued", "queued": .array(list.map { ["id": .string($0.id), "text": .string($0.text)] })]
+        lock.withLock { chatStreams[pane] }?.push(String(decoding: msg.encoded(), as: UTF8.self))
+    }
     /// ALMA_DEV_HERDR_WT_FAIL has failed its one try.
     nonisolated(unsafe) private static var wtFailed = false
     /// ALMA_DEV_HERDR_LONG_RICH=1: p4's long chat is a Claude Code session
@@ -1324,6 +1336,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
 
     /// A message the phone sent, played out as a Mac's agent would.
     private func echo(_ text: String, pane: String) {
+        if Self.echoQueues { return echoQueue(text, pane: pane) }
         Task {
             try? await Task.sleep(for: .seconds(1.5))
             lock.withLock { echoStatus[pane] = "working" }
@@ -1335,6 +1348,48 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             append(["id": .string("echo-a\(n)"), "kind": "assistant", "time": DevHerdrFixture.iso(0), "text": "Done. The row keeps its place now."], pane: pane)
             try? await Task.sleep(for: .seconds(0.4))
             lock.withLock { echoStatus[pane] = "done" }
+            pushSnapshot()
+        }
+    }
+
+    private func echoQueue(_ text: String, pane: String) {
+        Task {
+            func say(_ kind: String, _ text: String) {
+                let n = lock.withLock { echoed[pane, default: []].count }
+                append(["id": .string("echo-\(n)"), "kind": .string(kind), "time": DevHerdrFixture.iso(0), "text": .string(text)], pane: pane)
+            }
+            func change(_ body: (inout [HerdrQueuedMessage]) -> Void) {
+                queue(lock.withLock { body(&echoWaits[pane, default: []]); return echoWaits[pane]! }, in: pane)
+            }
+            if lock.withLock({ echoStatus[pane] == "working" }) {
+                try? await Task.sleep(for: .seconds(0.7))
+                // Done meanwhile: then it is one sent at rest.
+                guard lock.withLock({ echoStatus[pane] == "working" }) else { return echoQueue(text, pane: pane) }
+                return change { $0.append(.init(id: UUID().uuidString, text: text)) }
+            }
+            try? await Task.sleep(for: .seconds(1))
+            lock.withLock { echoStatus[pane] = "working" }
+            pushSnapshot()
+            try? await Task.sleep(for: .seconds(0.8))
+            say("user", text)
+            try? await Task.sleep(for: .seconds(2))
+            say("assistant", "On it. Reading the list's layout first.")
+            // At work long enough for more to be typed and to wait.
+            try? await Task.sleep(for: .seconds(Double(ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ECHO_BUSY"] ?? "") ?? 2))
+            while true {
+                try? await Task.sleep(for: .seconds(2.5))
+                // Over only with nothing waiting, or that would wait for ever.
+                guard let next = lock.withLock({ () -> HerdrQueuedMessage? in
+                    let next = echoWaits[pane]?.first
+                    if next == nil { echoStatus[pane] = "done" }
+                    return next
+                }) else { break }
+                say("user", next.text)
+                try? await Task.sleep(for: .seconds(0.06))
+                change { $0.removeFirst() }
+                try? await Task.sleep(for: .seconds(1.5))
+                say("assistant", "Done. The row keeps its place now.")
+            }
             pushSnapshot()
         }
     }
@@ -1651,6 +1706,10 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             var page = Self.page(pane, edit: edit)
             if pane == "p1", ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_APPROVAL"] == "ask-stall", case .object(var o) = page {
                 o["items"] = .array((page["items"]?.array ?? []) + [DevHerdrFixture.askCall])
+                page = .object(o)
+            }
+            if Self.echo, ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ECHO_NEW"] == "1", case .object(var o) = page {
+                o["items"] = .array([])
                 page = .object(o)
             }
             if Self.echo, let more = lock.withLock({ echoed[pane] }), case .object(var o) = page {

@@ -1158,6 +1158,12 @@ struct HerdrQueuedMessage: Identifiable, Hashable, Sendable {
     /// its screen (agy's alt+m); Claude Code's are `HerdrQueue.claudeKeys`.
     var sendKeys: [String]
 
+    init(id: String, text: String, sendKeys: [String] = []) {
+        self.id = id
+        self.text = text
+        self.sendKeys = sendKeys
+    }
+
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string, let text = j["text"]?.string else { return nil }
         self.id = id
