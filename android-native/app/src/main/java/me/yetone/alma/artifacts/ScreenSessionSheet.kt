@@ -142,11 +142,7 @@ fun ScreenSessionSheet(live: ScreenLiveModel, onDismiss: () -> Unit, onControl: 
             if (live.hasPicture) Section("Picture") {
                 // HD and Native hold their size on a slow link (Discord: Axel
                 // Burks); Automatic and Low Data follow the link. null: Automatic.
-                val picked = when {
-                    live.quality == ScreenQuality.Saver -> ScreenQuality.Saver
-                    live.qualityHold && (live.quality == ScreenQuality.Hd || live.quality == ScreenQuality.Native) -> live.quality
-                    else -> null
-                }
+                val picked = live.quality.takeIf { it == ScreenQuality.Saver || it.holds }
                 SegmentedPicker(listOf(null, ScreenQuality.Hd, ScreenQuality.Native, ScreenQuality.Saver), picked, {
                     when (it) {
                         null -> L10n.tr("Automatic")
@@ -155,11 +151,7 @@ fun ScreenSessionSheet(live: ScreenLiveModel, onDismiss: () -> Unit, onControl: 
                     }
                 }, { q ->
                     Haptics.selection()
-                    when (q) {
-                        ScreenQuality.Hd, ScreenQuality.Native -> live.setPicture(q, hold = true)
-                        ScreenQuality.Saver -> live.setPicture(ScreenQuality.Saver, hold = false)
-                        else -> live.setPicture(ScreenQuality.Smooth, hold = false)
-                    }
+                    live.chooseQuality(q ?: ScreenQuality.Smooth)
                 }, Modifier.testTag("screen.session.picture"))
             }
             if (live.bound) Section(

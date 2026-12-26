@@ -442,22 +442,12 @@ class ScreenLiveModel(private val app: AppModel, private val computer: String? =
     var quality: ScreenQuality by mutableStateOf(ScreenQuality.of(Defaults.string(ScreenQuality.KEY)))
         private set
 
-    fun chooseQuality(q: ScreenQuality) = setPicture(q, qualityHold)
+    val qualityJson: JsonValue get() = quality.json
 
-    /** The preset's size is held: a slow link costs frames, not sharpness
-     *  (the session's HD and Native, Discord: Axel Burks). */
-    var qualityHold: Boolean by mutableStateOf(Defaults.bool(ScreenQuality.HOLD_KEY))
-        private set
-
-    val qualityJson: JsonValue get() = quality.json(qualityHold)
-
-    /** The session's Picture choice: a preset, held or left to the link. */
-    fun setPicture(q: ScreenQuality, hold: Boolean) {
-        if (q == quality && hold == qualityHold) return
+    fun chooseQuality(q: ScreenQuality) {
+        if (q == quality) return
         quality = q
-        qualityHold = hold
         Defaults.set(ScreenQuality.KEY, q.raw)
-        Defaults.set(ScreenQuality.HOLD_KEY, hold)
         if (q != ScreenQuality.Saver) Defaults.set(ScreenQuality.LAST_FULL_KEY, q.raw)
         sendQuality("quality" to qualityJson)
     }

@@ -320,15 +320,10 @@ struct ScreenSessionSheet: View {
             // HD and Native hold their size on a slow link (Discord: Axel
             // Burks); Automatic and Low Data follow the link.
             Picker("Picture", selection: Binding(get: { () -> ScreenQuality? in
-                if live.quality == .saver { return .saver }
-                return live.qualityHold && (live.quality == .hd || live.quality == .native) ? live.quality : nil
+                live.quality == .saver || live.quality.holds ? live.quality : nil
             }, set: { (q: ScreenQuality?) in
                 Haptics.selection()
-                switch q {
-                case .hd?, .native?: live.setPicture(q!, hold: true)
-                case .saver?: live.setPicture(.saver, hold: false)
-                default: live.setPicture(.smooth, hold: false)
-                }
+                live.quality = q ?? .smooth
             })) {
                 Text("Automatic").tag(ScreenQuality?.none)
                 Text(ScreenQuality.hd.title).tag(ScreenQuality?.some(.hd))
