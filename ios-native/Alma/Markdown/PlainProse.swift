@@ -406,6 +406,9 @@ struct PlainLook {
     /// Not rounded: MarkdownUI rounds once, at the end.
     let size: CGFloat
     var strong = false
+    /// Whether the words are also to be measured away from SwiftUI
+    /// (FullTable): their UIKit fonts are set beside its own.
+    var measured = false
 
     /// False for more than text. `marksInLinks`: whether a link in it may have
     /// code or bold in its words; `breaks`: whether it may break its lines; `icons`:
@@ -436,7 +439,7 @@ struct PlainLook {
                     return false
                 }
             }
-            text[run.range].font = font(intent)
+            setFont(&text, run.range, intent)
             if intent.contains(.strikethrough) { text[run.range].strikethroughStyle = .single }
             if let url = run.link {
                 text[run.range].foregroundColor = Theme.accent
@@ -450,6 +453,15 @@ struct PlainLook {
             text[run.range].inlinePresentationIntent = nil
         }
         return true
+    }
+
+    func setFont(_ text: inout AttributedString, _ range: Range<AttributedString.Index>, _ intent: InlinePresentationIntent) {
+        text[range].font = font(intent)
+        if measured {
+            let code = intent.contains(.code)
+            text[range].uiKit.font = ProseLook.font(size: round(size * (code ? 0.9 : 1)), bold: strong || intent.contains(.stronglyEmphasized),
+                                                   italic: intent.contains(.emphasized), code: code)
+        }
     }
 
     func font(_ intent: InlinePresentationIntent) -> Font {

@@ -70,10 +70,10 @@ final class PlainTable {
 
     /// A cell's text, as Theme.alma's `tableCell` has it. Nil for a cell with
     /// more than text in it.
-    private static func text(_ cell: String, look: PlainLook) -> AttributedString? {
+    static func text(_ cell: String, look: PlainLook) -> AttributedString? {
         guard cell.contains(where: { "\\*_`[]<>&~!\n".contains($0) }) else {
             var out = AttributedString(cell)
-            out.font = look.font([])
+            look.setFont(&out, out.startIndex..<out.endIndex, [])
             return out
         }
         guard var out = try? AttributedString(markdown: cell, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)),
