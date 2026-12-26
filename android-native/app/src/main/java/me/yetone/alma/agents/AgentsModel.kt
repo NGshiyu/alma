@@ -30,9 +30,15 @@ import me.yetone.alma.networking.Idempotency
 import me.yetone.alma.networking.isLinkDrop
 import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.L10n
 import kotlin.coroutines.coroutineContext
 
-class AgentError(override val message: String, val code: String? = null) : Exception(message) {
+class AgentError(message: String, val code: String? = null) : Exception(message) {
+    /** What went wrong. The server's words for a conversation another app has
+     *  open are English (X: @elespitter). */
+    override val message: String =
+        if (code == "open_elsewhere") L10n.tr("This conversation is open in another app, such as ChatGPT on that computer, so Codex can't write to it here. Close it there, then send again.") else message
+
     /** The message was refused because the agent waits on the person
      *  (`agent_blocked`; herdr-core's own "t13 is blocked (permission)").
      *  Those words are herdr-core's, never the user's to read (X: @_Orion0o). */

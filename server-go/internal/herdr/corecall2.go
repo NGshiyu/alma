@@ -566,7 +566,11 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 				lastScreen, hasScreen = s.readText(address, timeout)
 			}
 			if hasScreen {
-				lastScreen = s.closeGoalPrompt(address, lastScreen, term, timeout)
+				held, err := s.takeOver(address, lastScreen, term, timeout)
+				if err != nil {
+					return nil, err
+				}
+				lastScreen = s.closeGoalPrompt(address, held, term, timeout)
 			}
 		}
 	}

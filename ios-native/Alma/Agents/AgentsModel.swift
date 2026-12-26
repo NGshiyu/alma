@@ -37,7 +37,10 @@ struct AgentError: LocalizedError {
         self.message = message
         self.code = code
     }
-    var errorDescription: String? { message }
+    var errorDescription: String? {
+        // The server's words are English (X: @elespitter).
+        code == "open_elsewhere" ? String(localized: "This conversation is open in another app, such as ChatGPT on that computer, so Codex can't write to it here. Close it there, then send again.") : message
+    }
     /// The message was refused because the agent waits on the person
     /// (`agent_blocked`; herdr-core's own "t13 is blocked (permission)").
     /// Those words are herdr-core's, never the user's to read (X: @_Orion0o).

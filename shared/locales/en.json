@@ -7490,7 +7490,8 @@
             "suggestionHint": "Click to send. Right-click to edit first.",
             "interruptHint": "{{keys}} stops the agent and sends",
             "blocked": "{{name}} is waiting for you to confirm an action. Answer it above first.",
-            "blockedScreen": "{{name}} is waiting on a choice in its terminal. Answer it there first."
+            "blockedScreen": "{{name}} is waiting on a choice in its terminal. Answer it there first.",
+            "openElsewhere": "This conversation is open in another app, such as ChatGPT on that computer, so Codex can't write to it here. Close it there, then send again."
         },
         "annotate": {
             "action": "Annotate",

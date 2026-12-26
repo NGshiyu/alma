@@ -289,7 +289,9 @@ func (r *CallRouter) toBackend(method string, params any, timeout time.Duration)
 		if text, ok := p.Val("text").(string); ok {
 			p.Set("text", PlainPrompt(text))
 		}
-		r.closeGoalPrompt(p, timeout)
+		if err := r.closeGoalPrompt(p, timeout); err != nil {
+			return nil, err
+		}
 	}
 	out, err := r.Old(method, p, timeout)
 	if err != nil || method != "agent.prompt" {
@@ -304,8 +306,9 @@ func (r *CallRouter) toBackend(method string, params any, timeout time.Duration)
 
 // closeGoalPrompt is closeGoalPrompt: Codex's "Resume paused goal?" on an
 // old herdr's pane closed with Esc before a message goes in, as Herdr Core's
-// agent.prompt does (X: @Tomyu_2034).
-func (r *CallRouter) closeGoalPrompt(p *jsonx.Object, timeout time.Duration) {
+// agent.prompt does (X: @Tomyu_2034). And a conversation another app had is
+// taken over first; an error while that app still has it (heldelsewhere.go).
+func (r *CallRouter) closeGoalPrompt(p *jsonx.Object, timeout time.Duration) error {
 	target, _ := strAt(p, "target")
 	codex := strings.HasPrefix(target, "codex-") // StartSession's name
 	if !codex {
@@ -317,23 +320,36 @@ func (r *CallRouter) closeGoalPrompt(p *jsonx.Object, timeout time.Duration) {
 		}
 	}
 	if !codex {
-		return
+		return nil
 	}
-	res, err := r.Old("agent.read", obj("target", target, "source", "visible", "format", "text"), timeout)
-	if err != nil {
-		return
+	read := func() (string, bool) {
+		res, err := r.Old("agent.read", obj("target", target, "source", "visible", "format", "text"), timeout)
+		if err != nil {
+			return "", false
+		}
+		screen, ok := routeField(res, "read", "text").(string)
+		return screen, ok
 	}
-	if screen, _ := routeField(res, "read", "text").(string); !GoalPromptOpen(screen) {
-		return
-	}
-	if _, err := r.Old("agent.send_keys", obj("target", target, "keys", []any{"esc"}), timeout); err != nil {
-		return
+	press := func(key string) error {
+		_, err := r.Old("agent.send_keys", obj("target", target, "keys", []any{key}), timeout)
+		return err
 	}
 	sleep := r.Sleep
 	if sleep == nil {
 		sleep = func(ms int) { time.Sleep(time.Duration(ms) * time.Millisecond) }
 	}
-	sleep(400)
+	screen, ok := read()
+	if !ok {
+		return nil
+	}
+	screen, err := takeOver(screen, func() error { return press("r") }, read, sleep)
+	if err != nil {
+		return err
+	}
+	if GoalPromptOpen(screen) && press("esc") == nil {
+		sleep(400)
+	}
+	return nil
 }
 
 // promptWent is promptWent: the old herdr presses Enter 300 ms after the

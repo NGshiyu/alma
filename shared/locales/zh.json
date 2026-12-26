@@ -7474,7 +7474,8 @@
             "suggestionHint": "点击发送，右键可先编辑。",
             "interruptHint": "{{keys}} 打断当前任务并发送",
             "blocked": "{{name}} 在等你确认一个操作，先在上面回答它",
-            "blockedScreen": "{{name}} 在终端里等你做一个选择，先在那里回答它"
+            "blockedScreen": "{{name}} 在终端里等你做一个选择，先在那里回答它",
+            "openElsewhere": "这个对话正在另一个应用里打开着（比如那台电脑上的 ChatGPT），Codex 在这里写不进去。先在那边关掉它，再发送。"
         },
         "annotate": {
             "action": "标注",
