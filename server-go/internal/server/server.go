@@ -110,6 +110,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/nettunnel"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/nodechild"
+	"github.com/yetone/alma/server-go/internal/ownports"
 	"github.com/yetone/alma/server-go/internal/people"
 	"github.com/yetone/alma/server-go/internal/persona"
 	"github.com/yetone/alma/server-go/internal/personal"
@@ -412,6 +413,7 @@ func NewSecret() string {
 // adds ALMA_GO_BRIDGE_SECRET.
 func New(cfg Config) *Server {
 	s := &Server{cfg: cfg, Secret: NewSecret()}
+	ownports.Add(cfg.PublicPort)
 	cfg.Child.Env = append(cfg.Child.Env, "ALMA_GO_BRIDGE_SECRET="+s.Secret)
 	s.Registry = router.New(cfg.Routes)
 	cfg.Child.Env = mcpChildEnv(cfg.Child.Env, s.Registry, cfg.PublicPort)

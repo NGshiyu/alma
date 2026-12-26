@@ -5,13 +5,14 @@ import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { databaseService } from '../database-sqlite';
 import { tagNativeTool } from './nativeTool';
-import { applyProxyToSession, networkFetch, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
+import { applyProxyToSession, setupProxyAuth, TOOL_BROWSER_PARTITION, TOOL_BROWSER_USER_AGENT } from '../network';
 import { toolCookieJar } from '../toolCookieJar';
 import { toolHooksContext } from './toolHooks';
 import { iabNativeHost } from '../iab-native-host';
 import { usesNativeIabBrowser } from './nativeIabBrowser';
 import { deepSeekSearch, deepSeekWebConfig, type DeepSeekWebConfig } from './deepseekWeb';
 import { mcpWebSearch, mcpWebServer } from './mcpWeb';
+import { webToolFetch } from './webGuard';
 
 type SearchEngine = 'google' | 'xiaohongshu' | 'deepseek' | 'mcp';
 
@@ -1085,7 +1086,7 @@ const serpLooksRelevant = (query: string, results: BaseResult[]): boolean => {
 const httpGet = async (url: string, timeoutMs: number, abortSignal?: AbortSignal): Promise<{ html: string; contentType: string; finalUrl: string }> => {
     const timeout = AbortSignal.timeout(timeoutMs);
     const cookie = toolCookieJar.headerFor(url);
-    const response = await networkFetch(url, {
+    const response = await webToolFetch(url, {
         headers: {
             'User-Agent': USER_AGENT,
             Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -1134,7 +1135,7 @@ const isGoogleHost = (url: string): boolean => {
 const googleRedirectTargetHttp = async (url: string, abortSignal?: AbortSignal): Promise<string | null> => {
     const timeout = AbortSignal.timeout(5000);
     try {
-        const response = await networkFetch(url, {
+        const response = await webToolFetch(url, {
             headers: { 'User-Agent': USER_AGENT, Referer: 'https://www.google.com/' },
             redirect: 'manual',
             signal: abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout,

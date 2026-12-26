@@ -64,6 +64,23 @@ func Refuse(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
+// Preview is the check for a page's own preview server, which serves one
+// folder to whatever browser opens it: ok is false for a Host someone else
+// can have made its own, and cors names the asking page when that page is on
+// this computer too (another development server). Any other page gets no
+// CORS header, so it cannot read the folder.
+func Preview(r *http.Request) (ok bool, cors string) {
+	host, _ := splitHost(r.Host)
+	if !hostOK(host) {
+		return false, ""
+	}
+	o := r.Header.Get("Origin")
+	if _, from, _, valid := splitOrigin(o); valid && loopback(from) {
+		return true, o
+	}
+	return true, ""
+}
+
 // StripBrowser drops what a browser says about a page from the headers of a
 // request that reached Alma another way (a paired phone's tunnel): its
 // sender is known already, and the page's origin is the relay's.

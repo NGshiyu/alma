@@ -102,6 +102,17 @@ export function checkRequest(req: IncomingMessage): { ok: boolean; cors?: string
     return checkOrigin({ method: req.method ?? 'GET', path, headers: req.headers, origins }, allowedFromEnv);
 }
 
+/**
+ * The check for a page's own preview server, which serves one folder to
+ * whatever browser opens it: no Host someone else can have made its own, and
+ * a CORS header only for a page on this computer (another dev server).
+ */
+export function previewRequest(headers: IncomingHttpHeaders): { ok: boolean; cors?: string } {
+    if (!hostOk(splitHost(headers.host ?? '').host)) return { ok: false };
+    const from = splitOrigin(headers.origin ?? '');
+    return { ok: true, cors: from && isLoopback(from.host) ? headers.origin : undefined };
+}
+
 /** In place of cors(): refuses other pages, answers OPTIONS as cors() did. */
 export function originGuard(req: Request, res: Response, next: NextFunction) {
     const { ok, cors } = checkRequest(req);
