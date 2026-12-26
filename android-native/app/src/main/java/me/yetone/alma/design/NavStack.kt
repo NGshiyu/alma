@@ -260,7 +260,8 @@ fun NavStack(
             val width = with(LocalDensity.current) { maxWidth.toPx() }
             val dark = LocalDark.current
             val edge = Theme.Palette.border
-            val layers = listOf<String?>(null) + shown
+            val drawn = shown
+            val layers = listOf<String?>(null) + drawn
             val top = layers.size - 1
             // The top page's side: +1 in from the trailing edge, -1 from the leading.
             val side = if (top > 0 && layers[top]?.let(leading) == true) -1f else 1f
@@ -295,7 +296,7 @@ fun NavStack(
                             // drawWithContent so NavStack never recomposes pages during
                             // pushes, pops, or 1:1 swipe-back drags.
                             .graphicsLayer {
-                                val p = if (waiting) 0f else progress.value
+                                val p = slide(drawn, shown, waiting, progress.value)
                                 // The page under the top one shows only while
                                 // the top one slides: at rest the opaque top
                                 // covers it, and drawing it anyway (its list,
@@ -312,7 +313,7 @@ fun NavStack(
                                 when {
                                     i == top && top > 0 && !dark -> Modifier.drawWithContent {
                                         drawContent()
-                                        if (waiting || progress.value < 1f) {
+                                        if (slide(drawn, shown, waiting, progress.value) < 1f) {
                                             drawRect(
                                                 edge,
                                                 topLeft = androidx.compose.ui.geometry.Offset(if (side < 0f) size.width - 1f else 0f, 0f),
@@ -322,7 +323,7 @@ fun NavStack(
                                     }
                                     i == top - 1 -> Modifier.drawWithContent {
                                         drawContent()
-                                        val p = if (waiting) 0f else progress.value
+                                        val p = slide(drawn, shown, waiting, progress.value)
                                         if (p > 0f) drawRect(Color.Black.copy(alpha = 0.1f * p))
                                     }
                                     else -> Modifier
@@ -362,6 +363,25 @@ internal fun pushed(shown: List<String>, asked: List<String>): List<String>? = w
     asked.size > shown.size && asked.take(shown.size) == shown -> asked
     asked.isNotEmpty() && asked.size == shown.size && asked.dropLast(1) == shown.dropLast(1) && asked.last() !in shown -> shown + asked.last()
     else -> null
+}
+
+/**
+ * How far in the top one of the layers [drawn] is, 1 in place and 0 off
+ * screen. The end of a pop puts [progress] back to 1 for the page now on
+ * top, and takes the page that slid away out of [shown] with it; a layer
+ * takes a new value at once, but goes with the next composition only. Drawn
+ * in between, the page just left would stand over the whole list for a frame,
+ * the flash alma-releases #1106 (yuukana1) shows. So a page no longer in the
+ * stack stays off screen, and one about to be covered stays in place, whatever
+ * [progress] says by then.
+ */
+internal fun slide(drawn: List<String>, shown: List<String>, waiting: Boolean, progress: Float): Float {
+    val top = drawn.lastOrNull()
+    return when {
+        top == shown.lastOrNull() -> if (waiting) 0f else progress
+        top != null && top !in shown -> 0f
+        else -> 1f
+    }
 }
 
 /**
