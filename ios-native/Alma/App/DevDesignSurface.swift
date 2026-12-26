@@ -15,6 +15,8 @@ import SwiftUI
 /// and Fold thinking on, here too.
 /// ALMA_DEV_DESIGN_PERSONAL=1: drawn as Alma's own conversation, whose
 /// composer is the pill (+, the field, send) rather than the tools card.
+/// ALMA_DEV_DESIGN_BOT=dm|room: a bot's own chat, or a room of two.
+/// ALMA_DEV_DESIGN_REPLY=1: the composer is replying to the last message.
 struct DevDesignSurface: View {
     @AppEnvironment private var app
     @State private var model: ThreadModel?
@@ -47,6 +49,8 @@ struct DevDesignSurface: View {
             // ALMA_DEV_DESIGN_TURN=1: a send plays a reply instead of failing.
             m.devTurn = env["ALMA_DEV_DESIGN_TURN"] != nil
             if land { app.landOnAnswerThreadId = "design" }
+            if let kind = env["ALMA_DEV_DESIGN_BOT"] { Self.seedBot(kind, app: app) }
+            if env["ALMA_DEV_DESIGN_REPLY"] != nil, let last = m.messages.last { m.beginReply(last, text: last.imText) }
             model = m
             // ALMA_DEV_DESIGN_STREAM=1: the running reply keeps streaming
             // words for a minute, as real message_delta events, 50 a second.
@@ -80,6 +84,19 @@ struct DevDesignSurface: View {
                 }
             }
         }
+    }
+
+    /// Makes the page a bot's 1:1, or a room.
+    @MainActor private static func seedBot(_ kind: String, app: AppModel) {
+        let bots: [JSONValue] = [
+            ["id": "writer", "slug": "writer", "name": "Writer", "color": "#ec4899", "dmThreadId": kind == "room" ? "" : "design"],
+            ["id": "critic", "slug": "critic", "name": "Critic", "color": "#0ea5e9"],
+        ]
+        let room: JSONValue = ["threadId": "design", "title": "Release room", "members": [
+            ["botId": "writer", "slug": "writer", "name": "Writer", "color": "#ec4899"],
+            ["botId": "critic", "slug": "critic", "name": "Critic", "color": "#0ea5e9"],
+        ]]
+        app.bots.devSeed(bots.compactMap(BotProfile.init), rooms: kind == "room" ? [room].compactMap(BotRoom.init) : [])
     }
 
     private static let thinking = [

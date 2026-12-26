@@ -908,10 +908,15 @@ struct ChatView: View {
         .overlay { ChristmasSnow(model: model) }
         // A send's words fly from the composer to their bubble, over both.
         .overlay {
-            SendFlightLayer(flight: model.flight, bubble: SendFlightBubble(inset: CGSize(width: 15, height: 10), radius: 20, fill: Theme.Personal.glassLight)) { words in
-                MentionWords(segments: [.text(words)])
-                    .font(.message)
-                    .foregroundStyle(Theme.Personal.ink)
+            SendFlightLayer(flight: model.flight, bubble: botIM.map(BotIMRow.flight) ?? SendFlightBubble(inset: CGSize(width: 15, height: 10), radius: 20, fill: Theme.Personal.glassLight)) { words in
+                if botIM != nil {
+                    // A bot chat's bubbles are its own (BotIMStream).
+                    BotIMRow.flying(words)
+                } else {
+                    MentionWords(segments: [.text(words)])
+                        .font(.message)
+                        .foregroundStyle(Theme.Personal.ink)
+                }
             }
             .ignoresSafeArea()
         }

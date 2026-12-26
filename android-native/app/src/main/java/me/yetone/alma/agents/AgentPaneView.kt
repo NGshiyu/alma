@@ -1565,7 +1565,7 @@ private fun AgentChatView(
 
         // A send's words, on their way from the field to their bubble:
         // over the composer too, which they leave from.
-        SendFlightLayer(model.flight, SendFlightBubble(14.dp, 10.dp, Theme.Radius.bubble, Theme.Bubble.user)) { words ->
+        SendFlightLayer(model.flight, SendFlightBubble(14.dp, 10.dp, Theme.Radius.bubble, Theme.Bubble.user)) { words, _ ->
             LinkedText(words, IosFont.message, Theme.Bubble.userText)
         }
     }

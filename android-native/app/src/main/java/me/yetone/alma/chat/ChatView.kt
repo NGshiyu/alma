@@ -130,6 +130,12 @@ internal object ChatListMath {
         val area = if (readingArea > 0f) min(viewport.takeIf { !imeVisible && it > 0f } ?: readingArea, readingArea) else viewport
         return max(0f, area - exchangeHeight - chromeAllowance)
     }
+
+    /** Whether a send's scroll still waits for the room under its message
+     *  to be sized, [frames] in. A message that leaves no room never gets
+     *  any, so the wait is short. */
+    fun awaitsHold(toBubble: Boolean, holdHeight: Float, frames: Int): Boolean =
+        toBubble && holdHeight <= 0f && frames < 4
 }
 
 /**
@@ -609,6 +615,12 @@ fun ChatView(
         if (memo.pinJob?.isActive == true) { memo.pinAgain = true; return }
         memo.pinAgain = false
         memo.pinJob = scope.launch {
+            // Just sent: the room under the message is sized a frame or two
+            // after the row lays out. Aimed before that, the list ran for its
+            // end, the room grew under way, and the message shot past the top
+            // and out of sight, stopped there, then came back.
+            var frames = 0
+            while (animated && ChatListMath.awaitsHold(holdTail && pinToBubble, memo.holdHeight, frames++)) withFrameNanos { }
             while (true) {
                 val index = pinIndex()
                 if (animated) listState.animateScrollToItem(index) else listState.scrollToItem(index)
@@ -1451,9 +1463,11 @@ fun ChatView(
             // over the composer too, which they leave from.
             me.yetone.alma.design.SendFlightLayer(
                 model.flight,
-                me.yetone.alma.design.SendFlightBubble(15.dp, 10.dp, 20.dp, Theme.Personal.glassLight),
-            ) { words ->
-                MentionBody(listOf(MessageText.Segment.Text(words)), IosFont.message, Theme.Personal.ink)
+                // A bot chat's bubbles are its own (BotIMChat).
+                if (imChat) imFlight else me.yetone.alma.design.SendFlightBubble(15.dp, 10.dp, 20.dp, Theme.Personal.glassLight),
+            ) { words, lineHeight ->
+                if (imChat) IMFlyingWords(words, lineHeight)
+                else MentionBody(listOf(MessageText.Segment.Text(words)), IosFont.message, Theme.Personal.ink)
             }
 
             if (header != null) {

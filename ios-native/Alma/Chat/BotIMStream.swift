@@ -234,8 +234,12 @@ struct BotIMRow: View {
     @State private var selecting = false
 
     /// The transcript's width, which a bubble's widest comes from. Measured in
-    /// a background so it never takes part in the cell's own sizing.
-    @State private var column: CGFloat = 0
+    /// a background so it never takes part in the cell's own sizing. A new
+    /// row starts from the last one measured: at 0 its first layout had no
+    /// widest, so a long message just sent was laid out across the whole
+    /// column, then again narrower with its words already in the air.
+    @State private var column: CGFloat = Self.lastColumn
+    private static var lastColumn: CGFloat = 0
 
     /// Bubble text: 14pt on a 1.5 line height (SF sets 14pt at about 16.7,
     /// so four points of extra leading makes 1.5).
@@ -243,6 +247,33 @@ struct BotIMRow: View {
     private static let lineSpacing: CGFloat = 4
     private static let padH: CGFloat = 12
     private static let padV: CGFloat = 8
+
+    /// What a message just sent here flies into (SendFlight): the reader's
+    /// own bubble, the last of its run.
+    static func flight(_ kind: BotIMKind) -> SendFlightBubble {
+        SendFlightBubble(inset: CGSize(width: padH, height: padV),
+                         corners: corners(side: .mine, kind: kind, groupTail: true),
+                         fill: Theme.Bubble.user, type: (fontSize, lineSpacing))
+    }
+
+    /// The words on their way there, set as the bubble sets them.
+    static func flying(_ words: String) -> some View {
+        Text(BotIMLayout.attributed([.text(words)], highlight: Theme.accent))
+            .font(.system(size: fontSize))
+            .foregroundStyle(Theme.Bubble.userText)
+            .multilineTextAlignment(.leading)
+    }
+
+    private static func corners(side: BotIMLayout.Side, kind: BotIMKind, groupTail: Bool) -> RectangleCornerRadii {
+        let c = BotIMLayout.corners(side: side, kind: kind, groupTail: groupTail)
+        return RectangleCornerRadii(topLeading: c.topLeading, bottomLeading: c.bottomLeading,
+                                    bottomTrailing: c.bottomTrailing, topTrailing: c.topTrailing)
+    }
+
+    /// The row a send's words fly into, for the reader's own bubble. Under a
+    /// quote only the words fly: the bubble round them shows at once.
+    private var flightKey: String? { info.side == .mine ? message.sendKey : nil }
+    private var quoted: Bool { message.metadata.replyTo != nil }
 
     /// A room's bubble with a face, or the room for one, beside it.
     private var hasFace: Bool { info.kind == .room && info.author != nil }
@@ -302,8 +333,8 @@ struct BotIMRow: View {
             GeometryReader { proxy in
                 let width = proxy.size.width
                 Color.clear
-                    .onAppear { column = width }
-                    .onChange(of: width) { _, w in column = w }
+                    .onAppear { measured(width) }
+                    .onChange(of: width) { _, w in measured(w) }
             }
         }
         .sheet(isPresented: $selecting) {
@@ -312,6 +343,11 @@ struct BotIMRow: View {
                 thread?.beginQuote(message, text: s.text, shown: SelectableText.styled(text).string, at: s.range)
             } : nil)
         }
+    }
+
+    private func measured(_ width: CGFloat) {
+        if column != width { column = width }
+        if width > 0 { Self.lastColumn = width }
     }
 
     /// A bubble that can be answered: in a thread, and already on the Mac.
@@ -428,6 +464,7 @@ struct BotIMRow: View {
                     .lineSpacing(Self.lineSpacing)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
+                    .sendFlightTarget(quoted ? flightKey : nil, bare: true)
                     // The chat's water passes here too, as through its Markdown.
                     .sendRippleLeaf()
             }
@@ -435,14 +472,14 @@ struct BotIMRow: View {
         .padding(.horizontal, Self.padH)
         .padding(.vertical, Self.padV)
         .background(fill, in: shape)
+        // Hidden while the composer's words fly into it. On the pill, not
+        // the width it may take: the words land where they are drawn.
+        .sendFlightTarget(quoted ? nil : flightKey)
         .frame(maxWidth: maxBubble, alignment: info.side == .mine ? .trailing : .leading)
     }
 
     private var shape: UnevenRoundedRectangle {
-        let c = BotIMLayout.corners(side: info.side, kind: info.kind, groupTail: info.groupTail)
-        return UnevenRoundedRectangle(topLeadingRadius: c.topLeading, bottomLeadingRadius: c.bottomLeading,
-                                      bottomTrailingRadius: c.bottomTrailing, topTrailingRadius: c.topTrailing,
-                                      style: .continuous)
+        UnevenRoundedRectangle(cornerRadii: Self.corners(side: info.side, kind: info.kind, groupTail: info.groupTail), style: .continuous)
     }
 }
 

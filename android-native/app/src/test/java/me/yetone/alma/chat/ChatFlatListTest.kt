@@ -51,6 +51,17 @@ class ChatFlatListTest {
         )
     }
 
+    /** Aimed before the room under the message was sized, a send ran for the
+     *  list's end, past the top, and came back (postmortem 622). */
+    @Test fun aSendWaitsForItsRoomButNotForLong() {
+        assertTrue(ChatListMath.awaitsHold(toBubble = true, holdHeight = 0f, frames = 0))
+        assertFalse(ChatListMath.awaitsHold(toBubble = true, holdHeight = 200f, frames = 0))
+        // A message taller than the page leaves no room at all.
+        assertFalse(ChatListMath.awaitsHold(toBubble = true, holdHeight = 0f, frames = 4))
+        // Her chat follows the end, which needs no room.
+        assertFalse(ChatListMath.awaitsHold(toBubble = false, holdHeight = 0f, frames = 0))
+    }
+
     @Test fun holdHeightShrinksAsExchangeGrowsAndClearsWhenOverflowing() {
         assertEquals(
             450f,

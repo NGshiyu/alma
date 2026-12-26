@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Alma
 
@@ -164,6 +165,69 @@ final class SendFlightClockTests: XCTestCase {
         XCTAssertTrue(SendFlightPath.together(field: field, row: CGRect(x: 200, y: 446, width: 170, height: 22)))
         XCTAssertTrue(SendFlightPath.together(field: field, row: nil))
         XCTAssertFalse(SendFlightPath.together(field: field, row: CGRect(x: 200, y: 200, width: 170, height: 22)))
+    }
+
+    // MARK: A bubble in smaller type
+
+    /// A bot chat's words are set at 14, the composer's at 17: they leave at
+    /// the field's size and arrive at the bubble's (postmortem 622).
+    func testWordsShrinkIntoASmallerBubble() {
+        XCTAssertEqual(SendFlightBubble.scale(takeoff: 17 / 14, rise: 0) * 14, 17, accuracy: 0.0001)
+        XCTAssertEqual(SendFlightBubble.scale(takeoff: 17 / 14, rise: 1), 1, accuracy: 0.0001)
+        let chat = SendFlightBubble(inset: CGSize(width: 15, height: 10), radius: 20, fill: .gray)
+        XCTAssertEqual(chat.takeoff, 1, "the chat's own bubble is in the field's type")
+    }
+
+    /// A line that just fits its bubble keeps to one line all the way, and
+    /// the words, drawn larger, never reach past the bubble's right edge.
+    func testWordsKeepTheirLinesAndTheBubblesEdge() {
+        let from = CGRect(x: 36, y: 700, width: 341, height: 22)
+        let takeoff: CGFloat = 17 / 14
+        for (width, foundAt) in [(CGFloat(132), 0), (132, 6), (268, 0), (268, 6)] {
+            let row = CGRect(x: 384 - width, y: 150, width: width, height: 17)
+            let clock = SendFlightClock()
+            var last = CGRect.null
+            for i in 0..<90 {
+                let found = i >= foundAt
+                let time = clock.tick(Double(i) / 60, found: found)
+                let box = SendFlightPath.box(time, from: from, field: from, row: found ? row : nil, falls: false, takeoff: takeoff)
+                XCTAssertGreaterThanOrEqual(box.width, width - 0.01, "frame \(i): the words wrap anew")
+                if found {
+                    let scale = SendFlightBubble.scale(takeoff: takeoff, rise: time.rise)
+                    XCTAssertLessThanOrEqual(box.minX + width * scale, row.maxX + 0.01, "frame \(i): past the bubble's edge")
+                }
+                last = box
+            }
+            XCTAssertEqual(last.minX, row.minX, accuracy: 0.01)
+            XCTAssertEqual(last.width, row.width, accuracy: 0.01)
+        }
+    }
+
+    /// The bot's own bubble finds its flight, and under a quote the words
+    /// alone do, with no pill of the flight's round them.
+    @MainActor func testABotBubbleIsFoundByItsFlight() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        for bare in [false, true] {
+            let flight = SendFlight()
+            let origin = SendFlightOrigin()
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView: VStack {
+                Text("hello").sendFlightTarget(nil)
+                Text("hello").sendFlightTarget("sent", bare: bare)
+                Text("hello").sendFlightOrigin(origin)
+            }.environment(flight))
+            window.isHidden = false
+            defer { window.isHidden = true }
+            window.layoutIfNeeded()
+            CATransaction.flush()
+            flight.start(text: "hello", from: origin)
+            XCTAssertNotNil(flight.launch)
+            flight.claim("sent", text: "hello")
+            for _ in 0..<20 where flight.row == nil { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertNotNil(flight.row)
+            XCTAssertEqual(flight.bare, bare)
+            flight.land()
+        }
     }
 
     // MARK: The mark
