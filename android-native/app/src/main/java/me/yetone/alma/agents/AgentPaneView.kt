@@ -24,6 +24,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -132,6 +134,7 @@ import me.yetone.alma.chat.LocalLightbox
 import me.yetone.alma.design.*
 import me.yetone.alma.design.rememberAmbient
 import me.yetone.alma.design.rememberSheetState
+import me.yetone.alma.design.settlesHeight
 import me.yetone.alma.personal.personalGlass
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
@@ -752,6 +755,11 @@ private fun AgentChatView(
     val model = remember(pane.id) { agents.chatModel(pane.id) }
     val greetings = remember(model) { Christmas.GreetingScan() }
     val greeted = remember(model) { { greetings.find(model.items, model.sending).said } }
+    /** The transcript's way to its end; what lands on a row over it asks how
+     *  far that one still goes. */
+    val glide = remember(model) { AgentEndGlide() }
+    // What the queue let go of and the transcript still doesn't have.
+    LaunchedEffect(model, model.unsettled) { model.settleQueued() }
     val computer = LocalHerdrComputer.current
     // Leads (docs/lead.md): the threads this chat leads, who led it, where
     // it was handed off; asked of the computer the pane is on.
@@ -968,7 +976,7 @@ private fun AgentChatView(
     fun stop() {
         Haptics.impact(Haptics.Impact.Light)
         stopping = true
-        val sent = model.items.filter { it.kind == HerdrChatItem.Kind.User }.takeLast(6).mapNotNull { it.text } + model.queued.map { it.text }
+        val sent = model.items.filter { it.kind == HerdrChatItem.Kind.User }.takeLast(6).mapNotNull { it.text } + model.waiting.map { it.text }
         stopRun.value?.cancel()
         stopRun.value = pageScope.launch {
             // Counted from the tap, not from the last answer of a slow link:
@@ -1247,7 +1255,7 @@ private fun AgentChatView(
      *  there started an earlier turn. */
     val turnStart: java.time.Instant? =
         if (statusLine?.elapsed != null && elapsedFrom != null) elapsedFrom
-        else model.items.lastOrNull { it.kind == HerdrChatItem.Kind.User && !it.queued }?.time
+        else model.turnAsked
 
     /** What the agent is doing right now: its last tool call while that
      *  call runs. The pane's terminal title is the session's name, which
@@ -1359,7 +1367,7 @@ private fun AgentChatView(
                     if (showsWorking || !model.turns.isNullOrEmpty()) Spinner()
                     else ContentUnavailable("No conversation yet", "bubble.left.and.text.bubble.right", "Send ${pane.agentName} a message to start.")
                 }
-            else -> CompositionLocalProvider(LocalSendFlight provides model.flight, LocalHerdrSendPrompt provides sendPrompt, LocalOpenHerdrSubagent provides openSubagentById, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null, LocalHerdrResend provides resendActions, LocalHerdrBranch provides branchActions) {
+            else -> CompositionLocalProvider(LocalSendFlight provides model.flight, LocalBubbleHandover provides model.handover, LocalHerdrSendPrompt provides sendPrompt, LocalOpenHerdrSubagent provides openSubagentById, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null, LocalHerdrResend provides resendActions, LocalHerdrBranch provides branchActions) {
                 AgentTranscript(
                     app, model, restart, sentCount, ripple, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
                     onQuote = { q ->
@@ -1370,6 +1378,7 @@ private fun AgentChatView(
                     greetings = greetings,
                     onBlur = { runCatching { keyFocus.requestFocus() } },
                     endArrow = endArrow,
+                    glide = glide,
                 )
             }
         }
@@ -1386,7 +1395,7 @@ private fun AgentChatView(
                 .iosBottomSafeArea().imePadding()
                 // Kept to the bottom while it shrinks: top-aligned, a closing list
                 // lifted the tray and composer off the bottom edge for a moment.
-                .animateContentSize(Motion.settleSize, alignment = Alignment.BottomCenter),
+                .settlesHeight(LocalReduceMotion.current),
         ) {
             AnimatedVisibility(find.open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
                 AgentFindBar(find, model.hasOlder)
@@ -1397,12 +1406,34 @@ private fun AgentChatView(
             // A phone's keyboard is up: what floats over the composer folds
             // away so the transcript keeps some room (X: @Orz_C). As iOS.
             val keyboardCrowds = WindowInsets.isImeVisible && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
-            Column(Modifier.foldedAway(find.open, folded), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AnimatedVisibility(model.queued.isNotEmpty(), enter = floatUpEnter(), exit = floatUpExit()) {
-                AgentQueuedStack(model.queued, AgentQueued.sendNowKeys(pane.agent, model.queued)?.let { keys -> {
-                    runCatching { agents.sendKeys(pane, keys) }.onFailure { Haptics.notify(Haptics.Notify.Error) }
-                } })
+            Column(Modifier.foldedAway(find.open, folded)) {
+            val chips = model.chips
+            val waits = remember(model) { LastChips() }
+            if (chips.isNotEmpty()) waits.keep(chips, AgentQueued.sendNowKeys(pane.agent, model.queued))
+            // One in the queue again can go out of it again.
+            SideEffect { chips.forEach { model.handover.forget(it.key) } }
+            CompositionLocalProvider(LocalSendFlight provides model.flight, LocalBubbleHandover provides model.handover) {
+                // Going, it gives up its room at once, the space under it
+                // too: the band closes over it rather than after it.
+                val going = chips.isEmpty()
+                AnimatedVisibility(
+                    !going,
+                    Modifier.layout { m, c ->
+                        val p = m.measure(c)
+                        layout(p.width, if (going) 0 else p.height) { p.place(0, if (going) -p.height else 0) }
+                    },
+                    // A bubble that comes in from the chat lands where the
+                    // stack is; floating up under it, it had that one dip.
+                    // With motion reduced one stands in for the other at once.
+                    enter = if (LocalReduceMotion.current) EnterTransition.None else if (chips.any { model.flight.hides(it.key) || model.handover.hides(BubbleHandover.Spot(BubbleHandover.Place.Queue, it.key)) }) fadeIn(Motion.snappy()) else floatUpEnter(),
+                    exit = if (LocalReduceMotion.current) ExitTransition.None else floatUpExit(),
+                ) {
+                    Box(Modifier.padding(bottom = 8.dp)) { AgentQueuedStack(waits.chips, waits.sendNow?.let { keys -> {
+                        runCatching { agents.sendKeys(pane, keys) }.onFailure { Haptics.notify(Haptics.Notify.Error) }
+                    } }) }
+                }
             }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             var lastTodoPlan by remember(pane.id) { mutableStateOf(plan) }
             if (plan != null) lastTodoPlan = plan
             AnimatedVisibility(
@@ -1529,14 +1560,18 @@ private fun AgentChatView(
                 val u = items.indexOfLast { it.kind == HerdrChatItem.Kind.User }
                 if (a < 0 || u > a) null else items[a].text
             }
+            // What is offered answers the turn before a message on its way:
+            // the box is empty the moment that goes, and the offers came back
+            // under it and pushed the page up for as long as the send took.
+            val onItsWay = model.sending.isNotEmpty() || model.chips.isNotEmpty()
             // Its top centre is where a send's wave leaves from.
             Box(Modifier.fillMaxWidth().sendRippleSource(ripple)) {
                 AgentComposer(
                     agents, pane, model, lightbox,
                     offline = !agents.connected,
                     placeholder = if (lead.links?.lead?.active == true) me.yetone.alma.lead.LeadL.placeholder else "Message ${HerdrAccount.named(pane.agent?.let { capitalized(it) } ?: "agent", pane.accountName)}",
-                    replies = if (turnBusy) emptyList() else AgentReplies.chips(suggestion, turnReplies?.takeIf { it.first == lastTurnKey }?.second.orEmpty()),
-                    ships = pane.agent != null && pane.agentStatus != AgentStatus.Working && pane.agentStatus != AgentStatus.Blocked && lastReply != null,
+                    replies = if (turnBusy || onItsWay) emptyList() else AgentReplies.chips(suggestion, turnReplies?.takeIf { it.first == lastTurnKey }?.second.orEmpty()),
+                    ships = !onItsWay && pane.agent != null && pane.agentStatus != AgentStatus.Working && pane.agentStatus != AgentStatus.Blocked && lastReply != null,
                     focusRequest = composerFocus,
                     restoredPrompt = restoredPrompt,
                     quotes = quotes,
@@ -1559,15 +1594,28 @@ private fun AgentChatView(
                 }
             }
             }
+            }
         }
 
         ChristmasSnow(greeted)
 
         // A send's words, on their way from the field to their bubble:
         // over the composer too, which they leave from.
-        SendFlightLayer(model.flight, SendFlightBubble(14.dp, 10.dp, Theme.Radius.bubble, Theme.Bubble.user)) { words, _ ->
-            LinkedText(words, IosFont.message, Theme.Bubble.userText)
+        // Or to the queue, when others wait there already.
+        val joins = model.flight.key?.let { it in model.asChip } == true
+        SendFlightLayer(
+            model.flight,
+            if (joins) queuedFlightBubble() else SendFlightBubble(14.dp, 10.dp, Theme.Radius.bubble, Theme.Bubble.user),
+            toCome = { if (joins) 0f else glide.toCome() },
+        ) { words, lineHeight ->
+            if (joins) androidx.compose.material3.Text(
+                words, style = IosFont.subheadline.copy(lineHeight = lineHeight), color = Theme.Text.secondary,
+                maxLines = 3, overflow = TextOverflow.Ellipsis,
+            )
+            else LinkedText(words, IosFont.message, Theme.Bubble.userText)
         }
+        // A message on its way between the chat and the queue.
+        BubbleHandoverLayer(model.handover, toCome = { glide.toCome() })
     }
     bubbles?.let { start ->
         BubbleWrapSheet(pane.agentName, pane.agentStatus, showsWorking, statusLine?.text ?: activity, start, needsYou = showsBanner) { bubbles = null }
@@ -1602,6 +1650,7 @@ private fun AgentTranscript(
     /** A tap on the conversation let go of the keyboard. */
     onBlur: () -> Unit = {},
     endArrow: AgentEndArrow = remember { AgentEndArrow() },
+    glide: AgentEndGlide = remember { AgentEndGlide() },
 ) {
     val list = rememberLazyListState()
     val arrival = LocalArrival.current
@@ -1621,9 +1670,13 @@ private fun AgentTranscript(
         if (last.index < info.totalItemsCount - 1) return Float.MAX_VALUE
         return (last.offset + last.size - (info.viewportEndOffset - info.afterContentPadding)).toFloat()
     }
-    val atBottom by remember { derivedStateOf { endGap() <= slackPx } }
+    glide.gap = { endGap() }
+    val atBottom by remember { derivedStateOf { glide.on || endGap() <= slackPx } }
 
     val groups = remember(model.items) { AgentChatGroup.grouping(model.items) }
+    // Sent from here and in neither the transcript nor the queue yet.
+    val sending = model.chatSending
+    val rows = remember(groups, sending, model.sentAs) { AgentRow.rows(groups, sending, model.sentAs) }
     val settledStepSig = remember(groups, working, model.paneID) {
         val trailingId = if (working) groups.lastOrNull()?.id else null
         var count = 0
@@ -1659,18 +1712,18 @@ private fun AgentTranscript(
     var turnOpeners by remember { mutableStateOf(emptySet<String>()) }
     var sendingSeen by remember { mutableStateOf(emptySet<String>()) }
     val latestWorking by rememberUpdatedState(working)
-    val sendingIDs = model.sending.map { it.id }.toSet()
+    val sendingIDs = sending.map { it.id }.toSet()
     LaunchedEffect(sendingIDs) {
         val fresh = sendingIDs - sendingSeen
         turnOpeners = turnOpeners.intersect(sendingIDs) + (if (latestWorking) emptySet() else fresh)
         sendingSeen = sendingIDs
     }
-    val turn = remember(model.items, model.sending, turnOpeners) { AgentChatGroup.turn(model.items, model.sending, turnOpeners) }
+    val turn = remember(model.items, sending, turnOpeners) { AgentChatGroup.turn(model.items, sending, turnOpeners) }
     val ends = remember(turn, working) { AgentTurnEnd.ends(turn, working) }
     val turnUsers = remember(turn) { AgentTurnEnd.turnUsers(turn) }
     val held = remember(turn, working) { AgentChatGroup.held(turn, working) }
     val liveThoughtID = remember(turn, working) { if (working && turn.lastOrNull()?.kind == HerdrChatItem.Kind.Thinking) turn.lastOrNull()?.id else null }
-    val lastIndex = maxOf(0, groups.size + model.sending.size - 1 + (if (model.hasOlder) 1 else 0))
+    val lastIndex = maxOf(0, rows.size - 1 + (if (model.hasOlder) 1 else 0))
 
     /** Pins the end, then again without animation while rows that just
      *  appeared measured taller than first laid out. */
@@ -1712,17 +1765,22 @@ private fun AgentTranscript(
     // composed and measured only to be replaced in the same frame
     // (postmortem/422).
     SideEffect {
-        if (following && groups.isNotEmpty() && list.layoutInfo.totalItemsCount == 0) list.requestScrollToItem(lastIndex, Int.MAX_VALUE / 2)
+        if (following && rows.isNotEmpty() && list.layoutInfo.totalItemsCount == 0) list.requestScrollToItem(lastIndex, Int.MAX_VALUE / 2)
     }
-    // The end stays in view while following, as rows arrive and grow. (The
-    // keyboard's frames are pinned where the list is laid out, below.)
-    PinEndOnChange(list, model.items, model.sending, following) { if (following && model.items.isNotEmpty()) lastIndex else null }
+    // The end stays in view while following, as rows arrive and grow: the
+    // page glides to a row that came ([AgentEndGlide]) and is pinned to one
+    // that grew. (The keyboard's frames are pinned where the list is laid
+    // out, below.)
+    PinEndOnChange(list, rows, following) {
+        val still = reduceMotion || arrival.share < 1f
+        if (glide.settled(rows, list, still, scope, { following })) lastIndex else null
+    }
     // Rows grow after they first lay out (markdown, images fetched from the
     // Mac): while following, any gap that opens at the end is closed, as
     // iOS's bottom-anchored scroll view does.
     LaunchedEffect(list) {
-        snapshotFlow { endGap() }.collect { gap ->
-            if (following && !list.isScrollInProgress && gap > with(density) { 1.dp.toPx() } && list.layoutInfo.totalItemsCount > 0) {
+        snapshotFlow { if (glide.on) 0f else endGap() }.collect { gap ->
+            if (following && !glide.on && !list.isScrollInProgress && gap > with(density) { 1.dp.toPx() } && list.layoutInfo.totalItemsCount > 0) {
                 list.scrollToItem(list.layoutInfo.totalItemsCount - 1, Int.MAX_VALUE / 2)
             }
         }
@@ -1732,7 +1790,7 @@ private fun AgentTranscript(
     LaunchedEffect(sentCount) {
         if (sentCount == 0) return@LaunchedEffect
         following = true
-        scrollToEnd()
+        if (reduceMotion) scrollToEnd() else glide.toEnd(list, scope) { following }
     }
 
     /** The list row of the group holding item [id], if listed. */
@@ -1871,7 +1929,7 @@ private fun AgentTranscript(
     suspend fun loadOlderHolding(): Boolean {
         val backend = app.backend(computer) ?: return false
         val anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key != "older" }
-        val anchorItem = anchor?.key as? String
+        val anchorItem = rows.firstOrNull { it.key == anchor?.key }?.group?.id
         model.loadOlder(backend)
         if (anchor == null || anchorItem == null) return true
         val i = AgentChatGroup.grouping(model.items).indexOfFirst { g -> g.items.any { it.id == anchorItem } }
@@ -1966,7 +2024,7 @@ private fun AgentTranscript(
     ) {
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize().pinsEndOnInset(list, inset) { following }.then(if (holdsWidget) Modifier else Modifier.glassSource()).sendRipple(ripple).touchRipple().interactiveKeyboardDismiss()
+            modifier = Modifier.fillMaxSize().pinsEndOnInset(list, inset, { glide.rising }) { following }.then(if (holdsWidget) Modifier else Modifier.glassSource()).sendRipple(ripple).touchRipple().interactiveKeyboardDismiss()
                 // A mouse wheel or trackpad scroll upward disengages auto-follow
                 // on the first notch without emitting DragInteraction.Start.
                 .pointerInput(list) {
@@ -1989,7 +2047,7 @@ private fun AgentTranscript(
                     }
                 }
             }.arrivesFromEnd(),
-            contentPadding = remember(top, inset) { InsetPadding(Theme.Spacing.gutter, top + 12.dp) { inset() + 11.dp } },
+            contentPadding = remember(top, inset, glide, density) { InsetPadding(Theme.Spacing.gutter, top + 12.dp) { inset() + 11.dp + with(density) { glide.room.toDp() } } },
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // The page's first frame is its bars; the rows come with the slide.
@@ -2004,7 +2062,7 @@ private fun AgentTranscript(
                             // streaming in at the end don't pull it away.
                             following = false
                             val anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key != "older" }
-                            val anchorItem = groups.firstOrNull { it.id == anchor?.key }?.items?.firstOrNull()?.id
+                            val anchorItem = rows.firstOrNull { it.key == anchor?.key }?.group?.items?.firstOrNull()?.id
                             scope.launch {
                                 model.loadOlder(backend)
                                 if (anchor == null || anchorItem == null) return@launch
@@ -2021,7 +2079,10 @@ private fun AgentTranscript(
             }
             // Tool calls and thinking between two messages fold into one line.
             // Rows of a kind reuse each other's nodes as they scroll in.
-            items(groups, key = { it.id }, contentType = { if (it.isSteps) "steps" else it.items[0].kind.name }) { group ->
+            // One sent from here is listed once, before and after the
+            // transcript has it: its row stays as it is and nothing moves.
+            items(rows, key = { it.key }, contentType = { if (it.group.isSteps) "steps" else it.group.items[0].kind.name }) { row ->
+                val group = row.group
                 val marked = citeMark?.takeIf { c -> markedRow != null && group.items.any { it.id == markedRow } }
                 val citeMarks: TextMarker? = remember(marked, markColor) { marked?.let { c -> citeMarker(c, markColor) { markLevel } } }
                 // Only what was said and what the agent answered is searched.
@@ -2035,8 +2096,15 @@ private fun AgentTranscript(
                         else -> TextMarker { t -> citeMarks.marks(t).ifEmpty { findMarks.marks(t) } }
                     }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    CompositionLocalProvider(LocalTextMarker provides marker) {
+                // Words flown in land as they stay, and those from the queue
+                // come as a bubble: no fade under them. The page's glide moves
+                // the rows, never the list itself.
+                val brought = !row.sending || model.flight.key == row.key || model.handover.hides(BubbleHandover.Spot(BubbleHandover.Place.Chat, row.key))
+                Column(
+                    if (row.fromHere) Modifier.animateItem(fadeInSpec = if (brought) null else Motion.snappy(), placementSpec = null, fadeOutSpec = null) else Modifier,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    CompositionLocalProvider(LocalTextMarker provides marker, LocalAgentRowKey provides row.key) {
                         val hit = flashedRow != null && group.items.any { it.id == flashedRow }
                         Box(Modifier.impactFrame(if (hit) impactToken else null, cornerRadius = 16.dp)) {
                             AgentChatGroupView(
@@ -2046,20 +2114,11 @@ private fun AgentTranscript(
                             )
                         }
                     }
+                    if (row.sending) return@Column
                     if (group.id == stockingRow) ChristmasGreetingStocking()
                     ends[group.id]?.let { AgentTurnFooter(it) }
                     recapRows[group.id]?.let { AgentChatItemView(it.asItem()) }
                     RestartLine(restart, group)
-                }
-            }
-            // Sent from here and not in the transcript yet. It moves in, but
-            // goes in the frame the real message takes its place: fading it
-            // out drew the message twice and slid the chat about.
-            items(model.sending, key = { it.id }, contentType = { "sending" }) { item ->
-                // Words flown in land as they stay: no fade under them.
-                val flown = model.flight.key == item.id
-                Box(Modifier.animateItem(fadeInSpec = if (flown) null else Motion.snappy(), placementSpec = Motion.snappyOffset, fadeOutSpec = null)) {
-                    AgentChatItemView(item)
                 }
             }
         }
@@ -2073,15 +2132,15 @@ private fun AgentTranscript(
         val backend = app.backend(computer) ?: return@LaunchedEffect
         model.loadTurns(backend)
     }
-    val railMarks = remember(model.turns, model.items, model.sending) { AgentRail.marks(model.turns, model.items, model.sending) }
+    val railMarks = remember(model.turns, model.items, sending) { AgentRail.marks(model.turns, model.items, sending) }
     /** The list row of a sent message: its own group, or its row among
      *  those being sent; null while it's on a page not loaded. Read from
      *  the model as it is now, for a jump that loads pages on the way. */
-    fun railRow(id: String): Int? = AgentRail.rows(AgentChatGroup.grouping(model.items), model.sending, model.hasOlder)[id]
+    fun railRow(id: String): Int? = AgentRail.rows(AgentChatGroup.grouping(model.items), model.chatSending, model.hasOlder)[id]
     // The mark being read looks its rows up here, in the rows as they are
     // composed: grouped anew for every mark, on every frame of a scroll, the
     // transcript was a quarter of the main thread (X: @Orz_C, postmortem/411).
-    val composedRows = remember(groups, model.sending, model.hasOlder) { AgentRail.rows(groups, model.sending, model.hasOlder) }
+    val composedRows = remember(groups, sending, model.hasOlder) { AgentRail.rows(groups, sending, model.hasOlder) }
     val railCurrent = me.yetone.alma.chat.rememberTurnRailCurrent(list, railMarks, rowOf = { composedRows[it] })
     var railJumpJob by remember(model.paneID) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     me.yetone.alma.chat.TurnRail(
@@ -3705,7 +3764,7 @@ private fun AgentComposer(
         // Plain words fly to their bubble; the row claims the flight in the
         // turn it goes in, so it is never drawn before they hide it.
         if (shows && quoted.isEmpty() && attached.isEmpty() && !reduceMotion && herdrSendFlies(message)) {
-            chat?.flight?.start(message, wordsOrigin.rect)
+            chat?.flight?.start(message, wordsOrigin)
         }
         val shown = if (shows) chat?.send(message) else null
         if (shown != null) chat?.flight?.claim(shown, message)
@@ -4604,6 +4663,9 @@ internal fun PinEndOnChange(list: androidx.compose.foundation.lazy.LazyListState
 internal fun Modifier.pinsEndOnInset(
     list: androidx.compose.foundation.lazy.LazyListState,
     inset: () -> androidx.compose.ui.unit.Dp,
+    /** The page is on its way up to its end: it goes up with the inset and
+     *  the rest of its way stays as it is. */
+    rising: () -> Boolean = { false },
     following: () -> Boolean,
 ): Modifier = composed {
     val seen = remember { intArrayOf(Int.MIN_VALUE) }
@@ -4611,13 +4673,28 @@ internal fun Modifier.pinsEndOnInset(
         val b = inset().roundToPx()
         if (b != seen[0]) {
             val first = seen[0] == Int.MIN_VALUE
+            val more = b - seen[0]
             seen[0] = b
             androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
                 val n = list.layoutInfo.totalItemsCount
-                if (!first && n > 0 && following() && !list.isScrollInProgress) list.requestScrollToItem(n - 1, Int.MAX_VALUE / 2)
+                if (first || n == 0 || !following() || list.isScrollInProgress) return@withoutReadObservation
+                if (!rising()) list.requestScrollToItem(n - 1, Int.MAX_VALUE / 2)
+                // Down as well: left to the glide, the page went up all the
+                // way first and came down again after the band.
+                else list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset + more)
             }
         }
         val p = measurable.measure(constraints)
         layout(p.width, p.height) { p.place(0, 0) }
+    }
+}
+
+/** What the queue's stack held last, for it to go out with. */
+private class LastChips {
+    var chips: List<QueuedChip> = emptyList(); private set
+    var sendNow: List<String>? = null; private set
+    fun keep(chips: List<QueuedChip>, sendNow: List<String>?) {
+        this.chips = chips
+        this.sendNow = sendNow
     }
 }

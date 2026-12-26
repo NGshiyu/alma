@@ -738,7 +738,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         // Typed words fly to their bubble; the send claims the flight for
         // its row. Read before the field and its tokens clear.
         if (!wasEditing && voice == null && files.isEmpty() && tokens.isEmpty() && !reduceMotion && sendFlies(t)) {
-            model.flight.start(t, wordsOrigin.rect)
+            model.flight.start(t, wordsOrigin)
         }
         // A voice input method (Doubao) can still hold its words as
         // composing text; clearing the field alone let it commit them back

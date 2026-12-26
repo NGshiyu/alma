@@ -649,7 +649,10 @@ private fun UserBubble(item: HerdrChatItem) {
                 val bodyText = rest.ifEmpty { text }
                 // Measured before its fill and padding: the flight lands on
                 // the whole pill (design/SendFlight.kt).
-                val bubble = Modifier.sendFlightTarget(item.id).contextMenuAnchor(anchor).longPressMenu { menu = true }
+                val row = LocalAgentRowKey.current ?: item.id
+                val bubble = Modifier.sendFlightTarget(row)
+                    .bubbleSpot(BubbleHandover.Place.Chat, row, leaves = item.id.startsWith("sending-"))
+                    .contextMenuAnchor(anchor).longPressMenu { menu = true }
                     .background(Theme.Bubble.user, RoundedCornerShape(Theme.Radius.bubble))
                     .padding(horizontal = 14.dp, vertical = 10.dp)
                 if (cites.isEmpty()) {
@@ -776,83 +779,6 @@ internal fun BoardContextFold(context: String, initiallyOpen: Boolean = false) {
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     color = Theme.Text.secondary, style = IosFont.footnote,
                 )
-            }
-        }
-    }
-}
-
-/** Messages waiting for the agent to finish its turn, stacked above the
- *  composer the way Claude Code shows them under its prompt. */
-@Composable
-fun AgentQueuedStack(
-    queued: List<HerdrQueuedMessage>,
-    /** The agent's send-now key: what waits goes in at its next step rather
-     *  than after its turn (Discord: xy). null for an agent without one. */
-    sendNow: (suspend () -> Unit)? = null,
-) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var sending by remember { mutableStateOf(false) }
-    // A removed message stays on screen while it scales away.
-    var shown by remember { mutableStateOf(queued) }
-    val live = queued.map { it.id }.toSet()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    LaunchedEffect(queued) {
-        val gone = shown.filter { it.id !in live }
-        val merged = ArrayList(queued)
-        gone.forEach { g -> merged.add(minOf(shown.indexOf(g), merged.size), g) }
-        shown = merged
-    }
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter).padding(start = 48.dp).animateContentSize(Motion.settleSize),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Sym("clock", IosFont.caption.medium, Theme.Text.secondary)
-            T(if (queued.size == 1) "Queued" else "${queued.size} queued", IosFont.caption.medium, Theme.Text.secondary)
-            if (sendNow != null) {
-                androidx.compose.material3.Text("·", style = IosFont.caption.medium, color = Theme.Text.tertiary)
-                T(
-                    "Send now",
-                    IosFont.caption.medium,
-                    if (sending) Theme.Text.tertiary else Theme.Text.primary,
-                    Modifier.clickable(remember { MutableInteractionSource() }, null, enabled = !sending) {
-                        sending = true
-                        Haptics.selection()
-                        scope.launch {
-                            sendNow()
-                            // A second press doesn't go out while the first is
-                            // on its way; the stack goes once taken in.
-                            kotlinx.coroutines.delay(3000)
-                            sending = false
-                        }
-                    }.padding(vertical = 6.dp),
-                )
-            }
-        }
-        shown.forEach { q ->
-            key(q.id) {
-                val state = remember { MutableTransitionState(false) }
-                state.targetState = q.id in live
-                if (state.currentState || state.targetState || !state.isIdle) {
-                    AnimatedVisibility(
-                        state,
-                        enter = slideInVertically(Motion.snappyOffset) { with(density) { 10.dp.roundToPx() } } + fadeIn(Motion.snappy()),
-                        exit = scaleOut(Motion.snappy(), 0.9f, TransformOrigin(1f, 1f)) + fadeOut(Motion.snappy()),
-                    ) {
-                        T(
-                            AgentQueued.display(q.text),
-                            IosFont.subheadline,
-                            Theme.Text.secondary,
-                            Modifier.floatingChrome(RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (state.isIdle && !state.currentState && q.id !in live) {
-                    LaunchedEffect(Unit) { shown = shown.filter { it.id != q.id } }
-                }
             }
         }
     }

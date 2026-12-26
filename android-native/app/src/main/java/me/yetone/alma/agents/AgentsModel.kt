@@ -2336,6 +2336,8 @@ internal fun chatKeepsThrough(code: String, since: Long, now: Long, graceMs: Lon
 class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) {
     /** A send's words on their way from the composer to their bubble. */
     val flight = me.yetone.alma.design.SendFlight()
+    /** The same bubble going on: into the queue, and out of it. */
+    val handover = BubbleHandover()
 
     sealed class Phase {
         data object Loading : Phase()
@@ -2375,6 +2377,26 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     /** Sent from the phone and shown at once, before the transcript or the
      *  queue has it: a slow tunnel must not make a sent message look lost. */
     var sending by mutableStateOf<List<HerdrChatItem>>(emptyList()); private set
+    /** Those of [sending] that went out while others waited in the agent's
+     *  queue: each is the last of these from the press of Send on, not a
+     *  message of the chat that moves there a second later. */
+    var asChip by mutableStateOf<Set<String>>(emptySet()); private set
+    /** What a message of the transcript or the queue was shown as when it
+     *  went out from here, by its id there: one message is one row from the
+     *  press of Send on (postmortem/629). */
+    var sentAs by mutableStateOf<Map<String, String>>(emptyMap()); private set
+    /** The queue as the computer last said it. [queued] is less those the
+     *  transcript has already: it says the one before the other. */
+    private var saidQueued: List<HerdrQueuedMessage> = emptyList()
+    /** Queued messages the transcript took in, which the queue may still have. */
+    private var takenIn: List<HerdrTakenIn> = emptyList()
+    /** Those of [queued] the queue has let go of and the transcript doesn't
+     *  have yet, by their ids there, till when they are kept. */
+    private var letGo: Map<String, Long> = emptyMap()
+    private var letSeq = 0
+    /** When what [takenIn] or [letGo] says is over: the page looks again then
+     *  ([settleQueued]). */
+    internal var unsettled by mutableStateOf<Long?>(null); private set
     /** The last row the chat held when each shown message was sent (by its
      *  id): a fresh page has the message only after that row. */
     private val sentAfter = HashMap<String, String>()
@@ -2745,7 +2767,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 end = maxOf(end, page.end)
             }
             shownSession = session
-            applyQueued(HerdrQueuedMessage.list(json?.get("queued")))
+            applyQueued(HerdrQueuedMessage.list(json?.get("queued")), fresh = replaced)
             val parsedTodos = AgentPlan.parse(json?.get("todos"))
             hasServerTodos = parsedTodos != null
             if (parsedTodos != null) {
@@ -2993,12 +3015,123 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         return index.containsKey(id)
     }
 
-    private fun applyQueued(list: List<HerdrQueuedMessage>) {
-        if (list == queued) return
-        val known = queued.map { it.id }.toSet()
-        queued = list
-        for (q in list) if (q.id !in known) arrived(AgentQueued.display(q.text))
+    /** What waits over the composer: the agent's queue, and after it what was
+     *  just sent to join it. */
+    val waiting: List<HerdrQueuedMessage>
+        get() = if (asChip.isEmpty()) queued else queued + sending.filter { it.id in asChip }.map { HerdrQueuedMessage(it.id, it.text ?: "") }
+
+    /** What is shown as sent among the messages. */
+    val chatSending: List<HerdrChatItem> get() = if (asChip.isEmpty()) sending else sending.filter { it.id !in asChip }
+
+    /** The one bubble a waiting message is, whatever the agent calls it. */
+    fun chipKey(id: String): String = sentAs[id] ?: id
+
+    /** What waits, as the stack over the composer shows it. */
+    val chips: List<QueuedChip> get() = waiting.map { QueuedChip(chipKey(it.id), it.text) }
+
+    /** The computer says [list] is what waits. [fresh]: the conversation was
+     *  read anew with it, so it has what the queue let go of. */
+    internal fun applyQueued(list: List<HerdrQueuedMessage>, now: Long = nowMs(), fresh: Boolean = false) {
+        saidQueued = list
+        val (told, taken) = herdrUntaken(list, takenIn, now)
+        takenIn = taken
+        val was = queued
+        val keys = was.map { chipKey(it.id) }
+        val pairs = herdrPaired(was, told, sending.map { herdrSendKey(it.text) })
+        val next = told.toMutableList()
+        val names = HashMap(sentAs)
+        for (q in was) names.remove(q.id)
+        // Said by its id, one message can have the id another had before it.
+        told.forEachIndexed { j, q -> pairs[j]?.let { i -> if (keys[i] != q.id) names[q.id] = keys[i] else names.remove(q.id) } }
+        val used = names.values.toHashSet()
+        pairs.values.mapTo(used) { keys[it] }
+        val left = if (fresh) emptyList() else (was.indices - pairs.values.toSet()).filter { letGo.getOrDefault(was[it].id, now + LET_MS) > now }
+        val still = HashMap<String, Long>()
+        for (i in left) {
+            val old = was[i]
+            val until = letGo[old.id]
+            val id = if (until != null) old.id else "left-${letSeq++}"
+            next.add(minOf(i, next.size), if (until != null) old else old.copy(id = id))
+            still[id] = until ?: (now + LET_MS)
+            names[id] = keys[i]
+            used += keys[i]
+        }
+        val new = told.filterIndexed { j, _ -> j !in pairs }
+        for (q in new) {
+            names.remove(q.id)
+            if (q.id in used) names[q.id] = "${q.id}#${letSeq++}"
+        }
+        letGo = still
+        queued = next
+        val here = next.mapTo(HashSet()) { it.id }
+        sentAs = names.filterKeys { it in here || index.containsKey(it) }
+        for (q in new) {
+            val chips = asChip
+            val id = arrived(q.id, AgentQueued.display(q.text)) ?: continue
+            if (id in chips) continue
+            handover.move(BubbleHandover.Spot(BubbleHandover.Place.Chat, id), BubbleHandover.Spot(BubbleHandover.Place.Queue, id), q.text, flight)
+        }
+        settleAt()
     }
+
+    private fun settleAt() {
+        unsettled = (takenIn.map { it.until } + letGo.values).minOrNull()
+    }
+
+    /** Looks at the queue again once what was kept from showing, or kept
+     *  showing, no longer is. The page runs this anew with each [unsettled]. */
+    internal suspend fun settleQueued() {
+        val at = unsettled ?: return
+        delay((at - nowMs()).coerceAtLeast(0) + 1)
+        applyQueued(saidQueued)
+    }
+
+    /** The transcript has one of the queued messages: it is out of the queue
+     *  now, whatever the computer still says of it for a moment, and its
+     *  bubble comes from where it waited. False: it wasn't one of these. */
+    private fun tookIn(item: HerdrChatItem): Boolean {
+        if (queued.isEmpty()) return false
+        val words = herdrSendKey(item.text)
+        var i = queued.indexOfFirst { herdrSendKey(it.text) == words }
+        val exact = i >= 0
+        // Reworded, it is the one the queue has just let go of.
+        if (!exact && letGo.isNotEmpty() && sending.none { herdrSendKey(it.text) == words }) i = queued.indexOfFirst { it.id in letGo }
+        if (i < 0) return false
+        val q = queued[i]
+        val key = chipKey(q.id)
+        // Several that waited are taken in as one message.
+        val gone = if (exact) setOf(q.id) else setOf(q.id) + queued.filter { it.id in letGo && herdrSendKey(it.text) in words }.map { it.id }
+        queued = queued.filter { it.id !in gone }
+        sentAs = sentAs - gone + (item.id to key)
+        if (q.id !in letGo) {
+            val now = nowMs()
+            val had = saidQueued.count { herdrSendKey(it.text) == words } - takenIn.count { it.words == words && it.until > now }
+            takenIn = takenIn + HerdrTakenIn(words, had, now + HerdrTakenIn.HOLD_MS)
+        }
+        letGo = letGo - gone
+        settleAt()
+        leftQueue(key, item)
+        return true
+    }
+
+    private fun leftQueue(key: String, item: HerdrChatItem) {
+        handover.move(BubbleHandover.Spot(BubbleHandover.Place.Queue, key), BubbleHandover.Spot(BubbleHandover.Place.Chat, key), item.text ?: "", flight)
+    }
+
+    private fun pruneSentAs() {
+        if (sentAs.isEmpty()) return
+        val here = queued.map { it.id }.toSet()
+        val kept = sentAs.filterKeys { index.containsKey(it) || it in here }
+        if (kept.size != sentAs.size) sentAs = kept
+    }
+
+    /** Takes [ids] off what is shown as sent. */
+    private fun drop(ids: Set<String>) {
+        sending = sending.filter { it.id !in ids }
+        if (asChip.isNotEmpty()) asChip = asChip - ids
+    }
+
+    private fun nowMs(): Long = System.nanoTime() / 1_000_000
 
     /** What a `/model` or `/effort` just sent will make it, until the
      *  transcript says so itself. */
@@ -3035,7 +3168,11 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             time = java.time.Instant.now(),
         )
         items.lastOrNull()?.id?.let { sentAfter[item.id] = it }
+        if (!working) asked = item.time
+        // A picture, a quote or a command isn't one of the queue's lines.
+        val joins = (queued.isNotEmpty() || asChip.isNotEmpty()) && !text.startsWith("/") && BubbleHandover.words(text) != null
         sending = sending + item
+        if (joins) asChip = asChip + item.id
         appendCount += 1
         return item.id
     }
@@ -3054,7 +3191,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             do {
                 delay(hold)
             } while (waitingForTranscript && System.currentTimeMillis() - since < hold * 90)
-            sending = sending.filter { it.id != id }
+            drop(setOf(id))
         }
     }
 
@@ -3069,29 +3206,38 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         }
 
     /** The computer didn't take it. */
-    fun unsend(id: String) {
-        sending = sending.filter { it.id != id }
-    }
+    fun unsend(id: String) = drop(setOf(id))
 
-    /** The real message is here: the one shown for it goes. The transcript
-     *  may have reworded it (a paste, a path), so failing a match the
-     *  oldest one goes. */
-    private fun arrived(text: String?) {
-        if (sending.isEmpty()) return
+    /** When a message last went to the agent at rest. */
+    private var asked: java.time.Instant? = null
+
+    /** When the turn now at work was asked for. The agent is at work a
+     *  moment before the transcript has the message that set it to work, and
+     *  the last one there started the turn before: its age stood in the bar
+     *  for that moment (5:10, then 0:01). */
+    val turnAsked: java.time.Instant?
+        get() = listOfNotNull(items.lastOrNull { it.kind == HerdrChatItem.Kind.User && !it.queued }?.time, asked).maxOrNull()
+
+    /** The real message is here, as [id]: the one shown for it goes, and
+     *  [sentAs] says it is the same. The transcript may have reworded it (a
+     *  paste, a path), so failing a match the oldest one goes, unless it is
+     *  one the agent had queued: that one is taken in, and what was sent
+     *  since is still on its way. Returns what it was shown as. */
+    private fun arrived(id: String, text: String?): String? {
+        if (sending.isEmpty()) return null
         val key = herdrSendKey(text)
-        val i = sending.indexOfFirst { herdrSendKey(it.text) == key }
-        if (i >= 0) {
-            sending = sending.filterIndexed { j, _ -> j != i }
-        } else if (text != null) {
-            sending = sending.drop(1)
-        }
+        var at = sending.indexOfFirst { herdrSendKey(it.text) == key }
+        if (at < 0 && text != null && queued.none { it.id != id && herdrSendKey(it.text) == key }) at = 0
+        val was = sending.getOrNull(at)?.id ?: return null
+        drop(setOf(was))
+        sentAs = sentAs + (id to was)
+        return was
     }
 
     /** A slash command's row is here. Only the bubble of that command goes:
      *  one typed on the computer says nothing of a message on its way. */
     private fun ran(item: HerdrChatItem) {
-        val i = sending.indexOfFirst { herdrStandsFor(item, it.text) }
-        if (i >= 0) sending = sending.filterIndexed { j, _ -> j != i }
+        sending.firstOrNull { herdrStandsFor(item, it.text) }?.let { drop(setOf(it.id)) }
     }
 
     private fun replace(all: List<HerdrChatItem>) {
@@ -3101,11 +3247,15 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         val m = HashMap<String, Int>()
         list.forEachIndexed { i, it -> m[it.id] = i }
         index = m
+        pruneSentAs()
         if (sending.isNotEmpty()) {
-            val kept = herdrUnmatchedSends(sending, list, sentAfter)
-            if (kept.size != sending.size) sending = kept
-            val ids = kept.map { it.id }.toSet()
-            sentAfter.keys.retainAll(ids)
+            val had = herdrMatchedSends(sending, list, sentAfter, sentAs.keys)
+            if (had.isNotEmpty()) {
+                // A command is a notice there, drawn another way.
+                sentAs = sentAs + had.entries.filter { list[it.value].kind == HerdrChatItem.Kind.User }.associate { list[it.value].id to it.key }
+                drop(had.keys)
+            }
+            sentAfter.keys.retainAll(sending.map { it.id }.toSet())
         }
     }
 
@@ -3116,7 +3266,12 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         } else {
             index[item.id] = list.size
             list.add(item)
-            if (item.kind == HerdrChatItem.Kind.User) arrived(item.text) else if (item.command == "input") ran(item)
+            if (item.kind == HerdrChatItem.Kind.User) {
+                // The queue's first: of the same words said twice, the one
+                // that waited is the one taken in.
+                val chips = asChip
+                if (!tookIn(item)) arrived(item.id, item.text)?.let { if (it in chips) leftQueue(it, item) }
+            } else if (item.command == "input") ran(item)
         }
     }
 }
@@ -3184,13 +3339,74 @@ internal fun herdrSendKey(text: String?): String {
  *  was at the top of the page the chat opened on minutes later, so its sent
  *  bubble stayed at the bottom under the agent's work — the message twice. */
 internal fun herdrUnmatchedSends(sending: List<HerdrChatItem>, list: List<HerdrChatItem>, after: Map<String, String>): List<HerdrChatItem> {
-    if (sending.isEmpty()) return sending
+    val had = herdrMatchedSends(sending, list, after)
+    return if (had.isEmpty()) sending else sending.filter { it.id !in had }
+}
+
+/** Which of [list] each shown message is, by its id. [taken]: rows that
+ *  stand for a message sent before. */
+internal fun herdrMatchedSends(sending: List<HerdrChatItem>, list: List<HerdrChatItem>, after: Map<String, String>, taken: Set<String> = emptySet()): Map<String, Int> {
     val used = HashSet<Int>()
-    return sending.filter { s ->
+    val out = LinkedHashMap<String, Int>()
+    for (s in sending) {
         val anchor = after[s.id]?.let { a -> list.indexOfFirst { it.id == a } } ?: -1
-        val hit = (anchor + 1 until list.size).firstOrNull { i -> i !in used && herdrStandsFor(list[i], s.text) }
-        if (hit == null) true else { used.add(hit); false }
+        val hit = (anchor + 1 until list.size).firstOrNull { i -> i !in used && list[i].id !in taken && herdrStandsFor(list[i], s.text) } ?: continue
+        used.add(hit)
+        out[s.id] = hit
     }
+    return out
+}
+
+/** A queued message the transcript took in. By its words: agy counts its
+ *  queue's ids from the front, so they are others once one has left. */
+internal data class HerdrTakenIn(
+    val words: String,
+    /** How many with these words the queue had, this one among them. */
+    val had: Int,
+    /** When it counts as said again if it is still there. */
+    val until: Long,
+) {
+    companion object { const val HOLD_MS = 1_000L }
+}
+
+/** How long a message the queue let go of stays where it waited: the agent
+ *  writes that down first, and the message itself a moment later (Claude
+ *  Code: 15 ms as a rule, a second at the worst). */
+internal const val LET_MS = 600L
+
+/** Which of [was] each of [list] is, by their places there. By its words
+ *  before its id: agy's ids count from the front, so one message has the id
+ *  another had a moment ago. [sent]: the words on their way there. */
+internal fun herdrPaired(was: List<HerdrQueuedMessage>, list: List<HerdrQueuedMessage>, sent: List<String> = emptyList()): Map<Int, Int> {
+    if (was.isEmpty() || list.isEmpty()) return emptyMap()
+    val had = was.map { herdrSendKey(it.text) }
+    val words = list.map { herdrSendKey(it.text) }
+    val free = was.indices.toMutableSet()
+    val out = HashMap<Int, Int>()
+    fun pass(same: (Int, Int) -> Boolean) {
+        for (j in list.indices) {
+            if (j in out) continue
+            val i = free.firstOrNull { same(it, j) } ?: continue
+            free.remove(i)
+            out[j] = i
+        }
+    }
+    pass { i, j -> was[i].id == list[j].id && had[i] == words[j] }
+    pass { i, j -> had[i] == words[j] }
+    // Said another way: agy cuts a line short.
+    pass { i, j -> was[i].id == list[j].id && words[j] !in sent }
+    return out
+}
+
+/** [list] less those the transcript has already, and which of these the
+ *  queue may go on having. */
+internal fun herdrUntaken(list: List<HerdrQueuedMessage>, taken: List<HerdrTakenIn>, now: Long): Pair<List<HerdrQueuedMessage>, List<HerdrTakenIn>> {
+    if (taken.isEmpty()) return list to emptyList()
+    val words = list.map { herdrSendKey(it.text) }
+    val still = taken.filter { t -> t.until > now && words.count { it == t.words } >= t.had }
+    val out = HashSet<Int>()
+    for (t in still) words.indices.firstOrNull { words[it] == t.words && it !in out }?.let { out.add(it) }
+    return list.filterIndexed { i, _ -> i !in out } to still
 }
 
 /** Whether [item] is the transcript's own row of what the phone sent: a user

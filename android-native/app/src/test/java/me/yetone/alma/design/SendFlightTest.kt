@@ -14,7 +14,7 @@ import org.junit.Test
 
 /** A send's words fly to their bubble, which hides only while they do. */
 class SendFlightTest {
-    private val field = Rect(20f, 900f, 300f, 940f)
+    private val field = SendFlightOrigin().apply { rect = Rect(20f, 900f, 300f, 940f) }
 
     @Test fun theRowItClaimsHidesUntilItLands() {
         val f = SendFlight()
@@ -61,7 +61,7 @@ class SendFlightTest {
 
     @Test fun noFieldOrAPageOfTextDoesNotFly() {
         val f = SendFlight()
-        f.start("hello", Rect.Zero)
+        f.start("hello", SendFlightOrigin())
         assertNull(f.launch)
         f.start("x".repeat(601), field)
         assertNull(f.launch)

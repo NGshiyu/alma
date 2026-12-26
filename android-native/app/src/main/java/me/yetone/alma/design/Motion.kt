@@ -34,10 +34,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -45,6 +48,7 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -384,6 +388,51 @@ fun Modifier.floatingChrome(shape: Shape, tint: Color? = null): Modifier = compo
             if (tint.luminance() < 0.05f) Modifier.background(Color.White.copy(alpha = 0.1f), shape) else Modifier
         } else Modifier.background(Color.White.copy(alpha = 0.25f), shape).border(hairlineWidth, Theme.P.border.light, shape),
     )
+}
+
+/**
+ * [floatingChrome]'s glass as something to draw, for a bubble on its way
+ * whose size changes with each frame (agents/BubbleHandover.kt): what the
+ * glass comes out as over the page, without the blur.
+ */
+class GlassPaint(private val fill: Color, private val sheen: Color, private val rim: Brush, private val rimWidth: Float) {
+    /** At the drawing's origin, [size] large, [alpha] of it there. */
+    fun DrawScope.draw(size: Size, radius: CornerRadius, alpha: Float) {
+        if (alpha <= 0f) return
+        drawRoundRect(fill, size = size, cornerRadius = radius, alpha = fill.alpha * alpha)
+        if (sheen.alpha > 0f) drawRoundRect(sheen, size = size, cornerRadius = radius, alpha = sheen.alpha * alpha)
+        // Inside its edge, as a border is drawn.
+        val half = rimWidth / 2
+        drawRoundRect(
+            rim, topLeft = Offset(half, half), size = Size(size.width - rimWidth, size.height - rimWidth),
+            cornerRadius = CornerRadius(radius.x - half, radius.y - half), alpha = alpha, style = Stroke(rimWidth),
+        )
+    }
+}
+
+@Composable
+fun glassPaint(): GlassPaint {
+    val dark = LocalDark.current
+    val state = LocalHaze.current
+    val blurred = state != null && state.hasSource && !plainEffects
+    val page = Theme.Surface.background
+    val edge = Theme.P.border.light
+    val density = LocalDensity.current
+    return remember(dark, blurred, page, edge, density) {
+        if (dark) {
+            val base = Color(0xFF1F1F23)
+            GlassPaint(
+                if (blurred) androidx.compose.ui.graphics.lerp(page, base, 0.62f) else base,
+                Color.Transparent, DarkContentRim, with(density) { 1.dp.toPx() },
+            )
+        } else {
+            val base = Color(0xFFFCFCFC)
+            GlassPaint(
+                if (blurred) androidx.compose.ui.graphics.lerp(page, base, 0.55f) else base,
+                Color.White.copy(alpha = 0.25f), SolidColor(edge), 1f,
+            )
+        }
+    }
 }
 
 private val DarkToolbarRim = Brush.verticalGradient(listOf(Color(0xFF3A3A41), Color(0xFF333339)))

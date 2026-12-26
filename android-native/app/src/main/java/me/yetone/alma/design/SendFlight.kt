@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -74,13 +75,25 @@ class SendFlight {
     /** [target] is the words' own box, in a bubble that shows already (one
      *  with a quote over them): no pill comes in round these. */
     var bare by mutableStateOf(false); private set
+    /** The field the words left, where it is now. */
+    internal var field: SendFlightOrigin? = null; private set
+    /** The words and their pill as last drawn: where another bubble takes
+     *  over from them mid-way (agents/BubbleHandover.kt). */
+    internal var drawn: Drawn? = null
     private var seq = 0
 
-    /** The composer is sending [text] from [from]. The send then claims it
+    /** [box]: the pill, in window coordinates. [grown]: how much of its
+     *  padding it has. [filled]: how much of its fill has come in. */
+    data class Drawn(val box: Rect, val grown: Float, val filled: Float)
+
+    /** The composer is sending [text] from [field]. The send then claims it
      *  for its row ([claim]) in the same turn the row is added. */
-    fun start(text: String, from: Rect) {
+    fun start(text: String, field: SendFlightOrigin) {
+        val from = field.rect
         if (!flies(text) || from.width <= 1f) return land()
         seq += 1
+        this.field = field
+        drawn = null
         launch = Launch(seq, text, from)
         key = null
         target = null
@@ -115,6 +128,8 @@ class SendFlight {
         this.launch = null
         key = null
         target = null
+        field = null
+        drawn = null
     }
 
     companion object {
@@ -133,8 +148,8 @@ val LocalSendFlight = staticCompositionLocalOf<SendFlight?> { null }
 
 /** The flight's bubble: what the row draws around its words. [type]: the
  *  bubble's type, where it isn't the field's; the words shrink into it on
- *  their way. */
-data class SendFlightBubble(val insetX: Dp, val insetY: Dp, val radius: Dp, val fill: Color, val type: TextStyle? = null) {
+ *  their way. [glass]: drawn as glass instead of [fill]. */
+data class SendFlightBubble(val insetX: Dp, val insetY: Dp, val radius: Dp, val fill: Color, val type: TextStyle? = null, val glass: GlassPaint? = null) {
     /** How much larger than the bubble's the field's type is. */
     val takeoff: Float get() = type?.let { IosFont.message.fontSize.value / it.fontSize.value } ?: 1f
 
@@ -194,6 +209,9 @@ fun SendFlightLayer(
     flight: SendFlight,
     bubble: SendFlightBubble,
     modifier: Modifier = Modifier,
+    /** How far the page still glides to its end, the row with it: the words
+     *  make for where it will be. */
+    toCome: () -> Float = { 0f },
     /** The words, at a line height of their own when the bubble has a type. */
     words: @Composable (String, TextUnit) -> Unit,
 ) {
@@ -217,6 +235,9 @@ fun SendFlightLayer(
                 flight.target?.translate(-at),
                 bubble,
                 flight.bare,
+                { flight.field?.rect?.top?.minus(at.y) },
+                toCome,
+                { box, grown, filled -> if (flight.launch === launch) flight.drawn = SendFlight.Drawn(box.translate(at), grown, filled) },
                 { words(launch.text, it) },
             ) { flight.land(launch.id) }
         }
@@ -234,6 +255,12 @@ private fun SendFlightWords(
     target: Rect?,
     bubble: SendFlightBubble,
     bare: Boolean,
+    /** The top of the field, as it is now. */
+    field: () -> Float?,
+    toCome: () -> Float,
+    /** The pill as drawn in this frame, how much of its padding and of its
+     *  fill it has. */
+    drawn: (Rect, Float, Float) -> Unit,
     words: @Composable (TextUnit) -> Unit,
     landed: () -> Unit,
 ) {
@@ -250,17 +277,23 @@ private fun SendFlightWords(
     val insetX = if (bare) 0f else with(density) { bubble.insetX.toPx() }
     val insetY = if (bare) 0f else with(density) { bubble.insetY.toPx() }
     val radius = with(density) { bubble.radius.toPx() }
-    // The words' box at the end: the bubble less its padding. Never
-    // down: a new row can first be laid out at the end of the list, below
-    // the field (under the keyboard), and only then scrolled up into
+    // The words' box at the end: the bubble less its padding.
+    val end = target?.let {
+        Rect(it.left + insetX, it.top + insetY, it.right - insetX, it.bottom - insetY)
+    } ?: from
+    // Never down: a new row can first be laid out at the end of the list,
+    // below the field (under the keyboard), and only then come up into
     // place; aimed at it there, the words sank behind the keyboard for a
     // moment. Until the row comes up past the field they make for a line
-    // just above it.
-    val floor = from.top - from.height - with(density) { 24.dp.toPx() }
-    val end = target?.let {
-        val top = minOf(it.top + insetY, floor)
-        Rect(it.left + insetX, top, it.right - insetX, top + it.height - 2 * insetY)
-    } ?: from
+    // just above it: the field as it is now. As it was, a draft of several
+    // lines went up past its bubble by all but one of them, and the bubble
+    // showed that much lower.
+    val gap = with(density) { 16.dp.toPx() }
+    fun top(p: Float): Float {
+        val floor = (field() ?: from.top) - (if (ready) end.height else from.height) - gap
+        val y = if (ready) minOf(end.top - toCome(), floor) else from.top
+        return from.top + (y - from.top) * p
+    }
     // Set in the bubble's type and drawn larger on the way, not set anew at
     // each size: the letters keep their places, and the last frame is the
     // bubble's own.
@@ -274,7 +307,7 @@ private fun SendFlightWords(
                 val p = progress.value.coerceIn(0f, 1f)
                 IntOffset(
                     bubble.left(from.left, end, p).roundToInt(),
-                    (from.top + (end.top - from.top) * p).roundToInt(),
+                    top(p).roundToInt(),
                 )
             }
             .drawBehind {
@@ -283,12 +316,18 @@ private fun SendFlightWords(
                 // way, and has its full padding by the time they arrive.
                 val grow = smoothstep(0.3f, 0.8f, p)
                 val shown = smoothstep(0.25f, 0.6f, p)
-                if (shown <= 0f || bare) return@drawBehind
+                if (bare) return@drawBehind
                 val scale = bubble.scale(p)
-                drawRoundRect(
+                val x = insetX * grow
+                val y = insetY * grow
+                val pill = Size(size.width * scale + 2 * x, size.height * scale + 2 * y)
+                drawn(Rect(Offset(bubble.left(from.left, end, p) - x, top(p) - y), pill), grow, shown)
+                if (shown <= 0f) return@drawBehind
+                if (bubble.glass != null) translate(-x, -y) { with(bubble.glass) { draw(pill, CornerRadius(radius), shown) } }
+                else drawRoundRect(
                     bubble.fill.copy(alpha = bubble.fill.alpha * shown),
-                    topLeft = Offset(-insetX * grow, -insetY * grow),
-                    size = Size(size.width * scale + 2 * insetX * grow, size.height * scale + 2 * insetY * grow),
+                    topLeft = Offset(-x, -y),
+                    size = pill,
                     cornerRadius = CornerRadius(radius),
                 )
             }

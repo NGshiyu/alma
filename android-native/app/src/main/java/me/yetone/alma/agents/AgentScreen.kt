@@ -2829,6 +2829,7 @@ class AgentScreenFeed {
 /** `.transition(.floatUp)`: rises from below with a fade and a slight scale. */
 @Composable
 fun floatUpEnter(): EnterTransition {
+    if (LocalReduceMotion.current) return fadeIn(Motion.snappy())
     val px = with(LocalDensity.current) { 24.dp.roundToPx() }
     return slideInVertically(Motion.snappyOffset) { px } + fadeIn(Motion.snappy()) +
         scaleIn(Motion.snappy(), initialScale = 0.96f, transformOrigin = TransformOrigin(0.5f, 1f))
@@ -2836,6 +2837,7 @@ fun floatUpEnter(): EnterTransition {
 
 @Composable
 fun floatUpExit(): ExitTransition {
+    if (LocalReduceMotion.current) return fadeOut(Motion.snappy())
     val px = with(LocalDensity.current) { 12.dp.roundToPx() }
     return slideOutVertically(Motion.snappyOffset) { px } + fadeOut(Motion.snappy())
 }
