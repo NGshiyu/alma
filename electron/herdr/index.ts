@@ -1805,7 +1805,11 @@ export class HerdrService {
     private workspaceGone(paneId: string): boolean {
         const p = this.paneSession(paneId);
         const cwd = p?.foreground_cwd || p?.cwd;
-        if (!cwd || fs.existsSync(cwd)) return false;
+        // A folder on another machine (a WSL distro, ssh) is none here, and
+        // that is no sign that it was deleted.
+        if (!cwd || machineOf(fromCoreId(paneId)) || !path.isAbsolute(cwd) || /^[\\/]{2}wsl(\.localhost|\$)[\\/]/i.test(cwd)) return false;
+        if (fs.existsSync(cwd)) return false;
+        console.log(`[HerdrFollow] ${paneId}: its folder is gone, no longer followed`);
         this.watches.unwatch(paneId);
         return true;
     }
