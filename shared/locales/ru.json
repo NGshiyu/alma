@@ -7133,6 +7133,13 @@
             "defaultEffort": "По умолчанию",
             "search": "Поиск моделей",
             "noModels": "Модели не найдены",
+            "problem": {
+                "missing": "{{name}} там не установлен",
+                "timeout": "{{command}} слишком долго не отвечает",
+                "empty": "{{command}} не вернула ни одной модели",
+                "failed": "Ошибка {{command}}",
+                "failedWith": "Ошибка {{command}}: {{detail}}"
+            },
             "recent": "Недавние",
             "other": "Прочее",
             "custom": "Своя",

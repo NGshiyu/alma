@@ -96,7 +96,15 @@ type AgentLaunch struct {
 	// too: the host's Alma does it through OpenCode 2's service (an older
 	// host, and OpenCode 1, can't).
 	Switch bool
+
+	// Problem is why the agent's own command listed no models; nil when it
+	// did, or when the server doesn't say.
+	Problem *LaunchProblem
 }
+
+// LaunchProblem is an empty list's reason: Code is "missing", "timeout",
+// "failed" or "empty", Command what the server ran and Detail what it said.
+type LaunchProblem struct{ Code, Command, Detail string }
 
 // CanPick is whether the agent can be started on a model of the person's choosing.
 func (l AgentLaunch) CanPick() bool { return len(l.ModelArgs) > 0 }
@@ -248,6 +256,14 @@ func ParseAgentLaunch(v any) AgentLaunch {
 	l := AgentLaunch{Models: ParseAgentModels(m["models"]), Loading: m["loading"] == true, Switch: m["switch"] == true}
 	if e, ok := m["efforts"].([]any); ok {
 		l.Efforts = chatStrings(e)
+	}
+	if p := chatJmap(m["problem"]); p != nil && len(l.Models) == 0 && !l.Loading {
+		code, _ := chatJstr(p["code"])
+		command, _ := chatJstr(p["command"])
+		detail, _ := chatJstr(p["detail"])
+		if code != "" && command != "" {
+			l.Problem = &LaunchProblem{Code: code, Command: command, Detail: detail}
+		}
 	}
 	launch := chatJmap(m["launch"])
 	if t, ok := launch["model"].([]any); ok {

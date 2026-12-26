@@ -169,7 +169,12 @@ func opencodeListArgs(roots AgentConfigRoots) []string {
 // opencodeProjectList says a list's cache key is one folder's own OpenCode
 // list. Those stay in memory, and only while they are fresh: a project with
 // OpenCode settings has a folder more with each worktree.
-func opencodeProjectList(key string) bool { return strings.HasPrefix(key, "opencode models ") }
+func opencodeProjectList(key string) bool {
+	if strings.HasPrefix(key, "wsl:") { // wslListKey
+		_, key, _ = strings.Cut(key, " ")
+	}
+	return strings.HasPrefix(key, "opencode models ")
+}
 
 // opencodeLaunch is how OpenCode is started on a model, by what its list
 // says of its version (ok=false: no list). CallRouter.opencodeStart turns
@@ -206,12 +211,12 @@ func (s *Service) OpencodeModels() *OpencodeModels {
 			if again {
 				key := strings.Join(append([]string{"opencode"}, args...), " ")
 				s.models.mu.Lock()
-				run := s.startModelsRefreshLocked(key, OpencodeListedModels, "opencode", args)
+				run := s.startModelsRefreshLocked("", key, OpencodeListedModels, "opencode", args)
 				s.models.mu.Unlock()
 				<-run.done
 				return run.models
 			}
-			models, _ := s.listedModels(OpencodeListedModels, false, "opencode", args...)
+			models, _ := s.listedModels("", OpencodeListedModels, false, "opencode", args...)
 			return models
 		},
 		Run: func(dir string, args ...string) (string, error) { return runAgentCommand(dir, "opencode", args...) },

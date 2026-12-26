@@ -115,9 +115,13 @@ func WslProbeScript() string {
 
 // WslProbeArgs is wslProbeArgs: wsl.exe's arguments, the probe in the
 // distro user's own login shell.
-func WslProbeArgs(distro string) []string {
+func WslProbeArgs(distro string) []string { return wslLogin(distro, WslProbeScript()) }
+
+// wslLogin is wsl.exe's arguments for a script in the distro user's own
+// login shell, whose rc files set its PATH and proxy.
+func wslLogin(distro, script string) []string {
 	login := `s=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7); exec "${s:-${SHELL:-/bin/sh}}" -ilc "$0"`
-	return []string{"-d", distro, "-e", "sh", "-c", login, WslProbeScript()}
+	return []string{"-d", distro, "-e", "sh", "-c", login, script}
 }
 
 var posixRoot = lazyre.New(`^/[^\\/]|^/$`)

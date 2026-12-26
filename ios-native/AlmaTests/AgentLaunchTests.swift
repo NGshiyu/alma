@@ -565,4 +565,19 @@ final class AgentLaunchTests: XCTestCase {
             ["--model", "opus", "--dangerously-skip-permissions"]
         )
     }
+
+    /// An empty list says why (Discord: jym); one that came, or that is still
+    /// on its way, has nothing to say.
+    func testAnEmptyListSaysWhy() {
+        let why = #""problem":{"code":"failed","command":"omp models --json","detail":"addon is 19.8.6"}"#
+        let problem = { (j: String) in AgentLaunch(self.json(j)).problem?.text }
+        XCTAssertEqual(problem(#"{"models":[],\#(why)}"#), L("“\("omp models --json")” failed") + ": addon is 19.8.6")
+        XCTAssertEqual(problem(#"{"models":[],"problem":{"code":"missing","command":"agy models"}}"#), L("“\("agy")” isn't installed there"))
+        XCTAssertEqual(problem(#"{"models":[],"problem":{"code":"timeout","command":"agy models"}}"#), L("“\("agy models")” took too long"))
+        XCTAssertEqual(problem(#"{"models":[],"problem":{"code":"empty","command":"agy models"}}"#), L("“\("agy models")” listed no models"))
+        XCTAssertNil(problem(#"{"models":[],"loading":true,\#(why)}"#))
+        XCTAssertNil(problem(#"{"models":[{"id":"m"}],\#(why)}"#))
+        XCTAssertNil(problem(#"{"models":[],"problem":"no"}"#))
+        XCTAssertNil(problem(#"{"models":[]}"#))
+    }
 }

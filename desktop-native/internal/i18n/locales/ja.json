@@ -7024,6 +7024,13 @@
             "defaultEffort": "デフォルト",
             "search": "モデルを検索",
             "noModels": "モデルが見つかりません",
+            "problem": {
+                "missing": "そちらには {{name}} がインストールされていません",
+                "timeout": "{{command}} の応答に時間がかかりすぎました",
+                "empty": "{{command}} はモデルを一つも返しませんでした",
+                "failed": "{{command}} が失敗しました",
+                "failedWith": "{{command}} が失敗しました: {{detail}}"
+            },
             "recent": "最近",
             "other": "その他",
             "custom": "カスタム",

@@ -650,4 +650,19 @@ class AgentLaunchTest {
             AgentLaunchCatalog.applyPermissionMode("bypass", listOf("--permission-mode=auto", "--model", "opus"), AgentKind.Claude),
         )
     }
+
+    // An empty list says why (Discord: jym); one that came, or that is still
+    // on its way, has nothing to say.
+    @Test fun anEmptyListSaysWhy() {
+        val why = """"problem":{"code":"failed","command":"omp models --json","detail":"addon is 19.8.6"}"""
+        fun problem(j: String) = AgentLaunchCatalog.decode(JsonValue.parse(j))!!.problem
+        assertEquals("“omp models --json” failed: addon is 19.8.6", problem("""{"models":[],$why}""")!!.text)
+        assertEquals("“agy” isn't installed there", problem("""{"models":[],"problem":{"code":"missing","command":"agy models"}}""")!!.text)
+        assertEquals("“agy models” took too long", problem("""{"models":[],"problem":{"code":"timeout","command":"agy models"}}""")!!.text)
+        assertEquals("“agy models” listed no models", problem("""{"models":[],"problem":{"code":"empty","command":"agy models"}}""")!!.text)
+        assertNull(problem("""{"models":[],"loading":true,$why}"""))
+        assertNull(problem("""{"models":[{"id":"m"}],$why}"""))
+        assertNull(problem("""{"models":[],"problem":"no"}"""))
+        assertNull(problem("""{"models":[]}"""))
+    }
 }

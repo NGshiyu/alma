@@ -487,15 +487,13 @@ func grokHomeDir(env map[string]string, home string) string {
 }
 
 // grokCatalogPath is grokCatalogPath(): $GROK_HOME/models_cache.json, else ~/.grok/models_cache.json.
-func grokCatalogPath() string {
-	h, _ := os.UserHomeDir()
-	return filepath.Join(grokHomeDir(map[string]string{"GROK_HOME": os.Getenv("GROK_HOME")}, h), "models_cache.json")
+func grokCatalogPath(r AgentConfigRoots) string {
+	return filepath.Join(grokHomeDir(r.Env, rootsHome(r)), "models_cache.json")
 }
 
 // grokConfigPath is grokConfigPath(): $GROK_HOME/config.toml, else ~/.grok/config.toml.
-func grokConfigPath() string {
-	h, _ := os.UserHomeDir()
-	return filepath.Join(grokHomeDir(map[string]string{"GROK_HOME": os.Getenv("GROK_HOME")}, h), "config.toml")
+func grokConfigPath(r AgentConfigRoots) string {
+	return filepath.Join(grokHomeDir(r.Env, rootsHome(r)), "config.toml")
 }
 
 const piModelsTTL = 5 * time.Minute
@@ -510,13 +508,21 @@ type piModelsRun struct {
 	models []AgentModel
 }
 
+// How long an agent's own list may take, and how long an answer waits for
+// the first one: the clients give up at 30 s and ask again while it loads.
+const (
+	listTimeout = 45 * time.Second
+	listWait    = 25 * time.Second
+)
+
 // modelsState is GET /api/herdr/models' cache of what the agents' own
 // commands list and, for tests, what it runs and reads.
 type modelsState struct {
 	mu         sync.Mutex
 	cached     map[string]cachedModels
 	inflight   map[string]*piModelsRun
-	failed     map[string]time.Time // when a list last came back empty
+	failed     map[string]time.Time    // when a list last came back empty
+	problems   map[string]*listProblem // and why
 	diskLoaded bool
 	// cachePath overrides <DataDir>/herdr/agent-models-cache.json in tests.
 	cachePath func() string
@@ -531,6 +537,11 @@ type modelsState struct {
 	// roots is where agents' configs are read for `current` (nil: this
 	// server's environment and home).
 	roots func(cwd string) AgentConfigRoots
+
+	// wslFolder is workspaces.WslFolderHere and listWsl runWslListCommand
+	// (nil: the real ones).
+	wslFolder func(posix string) string
+	listWsl   func(distro, name string, args ...string) (string, error)
 }
 
 type modelsDiskModel struct {
@@ -608,7 +619,7 @@ func runListCommand(name string, args ...string) (string, error) {
 // runAgentCommand runs an agent's own command as this user's terminal would,
 // in dir ("": this server's folder).
 func runAgentCommand(dir, name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
 	defer cancel()
 	home, _ := os.UserHomeDir()
 	host := acpsession.Host{GOOS: runtime.GOOS, Home: home, Getenv: os.Getenv, Environ: os.Environ, FreshPath: winpath.Now}
@@ -647,6 +658,9 @@ func runAgentCommand(dir, name string, args ...string) (string, error) {
 	out, err := cmd.Output()
 	if len(out) > 8<<20 {
 		out = out[:8<<20]
+	}
+	if ctx.Err() != nil {
+		err = ctx.Err()
 	}
 	return string(out), err
 }
@@ -782,8 +796,9 @@ func saveModelsDiskCache(p string, entries map[string]cachedModels) {
 	}
 }
 
-func (s *Service) startModelsRefreshLocked(key string, parse func(string) []AgentModel, name string, args []string) *piModelsRun {
+func (s *Service) startModelsRefreshLocked(wsl, key string, parse func(string) []AgentModel, name string, args []string) *piModelsRun {
 	m := &s.models
+	key = wslListKey(wsl, key)
 	if run := m.inflight[key]; run != nil {
 		return run
 	}
@@ -794,11 +809,17 @@ func (s *Service) startModelsRefreshLocked(key string, parse func(string) []Agen
 	m.inflight[key] = run
 	listFn := m.list
 	listPiFn := m.listPi
+	listWslFn := m.listWsl
+	if listWslFn == nil {
+		listWslFn = runWslListCommand
+	}
 	argsCopy := append([]string{}, args...)
 	go func() {
 		var out string
 		var err error
-		if name == "pi" && listPiFn != nil {
+		if wsl != "" {
+			out, err = listWslFn(wsl, name, argsCopy...)
+		} else if name == "pi" && listPiFn != nil {
 			out, err = listPiFn()
 		} else if listFn != nil {
 			out, err = listFn(name, argsCopy...)
@@ -829,6 +850,7 @@ func (s *Service) startModelsRefreshLocked(key string, parse func(string) []Agen
 			}
 			m.cached[key] = cachedModels{at: s.clock(), models: parsed}
 			delete(m.failed, key)
+			delete(m.problems, key)
 			if cachePath = s.modelsCachePathLocked(); cachePath != "" && !opencodeProjectList(key) {
 				toSave = make(map[string]cachedModels, len(m.cached))
 				for k, v := range m.cached {
@@ -842,6 +864,10 @@ func (s *Service) startModelsRefreshLocked(key string, parse func(string) []Agen
 				m.failed = map[string]time.Time{}
 			}
 			m.failed[key] = s.clock()
+			if m.problems == nil {
+				m.problems = map[string]*listProblem{}
+			}
+			m.problems[key] = listProblemOf(name, argsCopy, out, err)
 		}
 		m.mu.Unlock()
 		close(run.done)
@@ -858,32 +884,38 @@ func (s *Service) startModelsRefreshLocked(key string, parse func(string) []Agen
 // and failed refreshes keep the last good list. When fast is true on a cold
 // miss (nothing in memory or on disk yet), the fetch starts in the background
 // and loading=true is returned immediately so callers can render `current`
-// without blocking on slow CLIs like `agy models`.
-func (s *Service) listedModels(parse func(string) []AgentModel, fast bool, name string, args ...string) ([]AgentModel, bool) {
+// without blocking on slow CLIs like `agy models`; one that takes longer than
+// listWait is still loading too. wsl is the distro whose agent is asked, ""
+// for this computer's.
+func (s *Service) listedModels(wsl string, parse func(string) []AgentModel, fast bool, name string, args ...string) ([]AgentModel, bool) {
 	m := &s.models
 	key := strings.Join(append([]string{name}, args...), " ")
 	m.mu.Lock()
 	s.loadModelsDiskCacheLocked()
-	if entry, ok := m.cached[key]; ok && len(entry.models) > 0 {
+	if entry, ok := m.cached[wslListKey(wsl, key)]; ok && len(entry.models) > 0 {
 		if s.clock().Sub(entry.at) >= piModelsTTL {
-			s.startModelsRefreshLocked(key, parse, name, args)
+			s.startModelsRefreshLocked(wsl, key, parse, name, args)
 		}
 		models := entry.models
 		m.mu.Unlock()
 		return models, false
 	}
-	run := s.startModelsRefreshLocked(key, parse, name, args)
+	run := s.startModelsRefreshLocked(wsl, key, parse, name, args)
 	m.mu.Unlock()
 	if fast {
 		return []AgentModel{}, true
 	}
-	<-run.done
-	return run.models, false
+	select {
+	case <-run.done:
+		return run.models, false
+	case <-time.After(listWait):
+		return []AgentModel{}, true
+	}
 }
 
 // piModels is piModels(): pi's list, kept 5 minutes.
 func (s *Service) piModels() []AgentModel {
-	models, _ := s.listedModels(PiListedModels, false, "pi", "--list-models")
+	models, _ := s.listedModels("", PiListedModels, false, "pi", "--list-models")
 	return models
 }
 
@@ -893,13 +925,13 @@ func (s *Service) WarmAgentModels(installed []string) {
 	for _, agent := range installed {
 		switch agent {
 		case "claude":
-			_, _ = s.claudeListed(true)
+			_, _ = s.claudeListed("", true)
 		case "agy":
-			_, _ = s.listedModels(AgyListedModels, true, "agy", "models")
+			_, _ = s.listedModels("", AgyListedModels, true, "agy", "models")
 		case "omp":
-			_, _ = s.listedModels(OmpListedModels, true, "omp", "models", "--json")
+			_, _ = s.listedModels("", OmpListedModels, true, "omp", "models", "--json")
 		case "pi":
-			_, _ = s.listedModels(PiListedModels, true, "pi", "--list-models")
+			_, _ = s.listedModels("", PiListedModels, true, "pi", "--list-models")
 		}
 	}
 }
@@ -909,7 +941,7 @@ func (s *Service) WarmAgentModels(installed []string) {
 func (s *Service) agentModels(agent string, roots AgentConfigRoots, fast bool) ([]AgentModel, bool) {
 	switch agent {
 	case "claude":
-		listed, loading := s.claudeListed(fast)
+		listed, loading := s.claudeListed(roots.Wsl, fast)
 		return ClaudeModels(roots, listed), loading
 	case "codex":
 		if s.models.codexCatalog != nil {
@@ -926,17 +958,17 @@ func (s *Service) agentModels(agent string, roots AgentConfigRoots, fast bool) (
 		}
 		return []AgentModel{}, false
 	case "pi":
-		models, loading := s.listedModels(PiListedModels, fast, "pi", "--list-models")
+		models, loading := s.listedModels(roots.Wsl, PiListedModels, fast, "pi", "--list-models")
 		return EnrichPiModelEfforts(models, roots), loading
 	case "omp":
-		return s.listedModels(OmpListedModels, fast, "omp", "models", "--json")
+		return s.listedModels(roots.Wsl, OmpListedModels, fast, "omp", "models", "--json")
 	case "agy":
-		return s.listedModels(AgyListedModels, fast, "agy", "models")
+		return s.listedModels(roots.Wsl, AgyListedModels, fast, "agy", "models")
 	case "opencode": // not warmed: asking starts OpenCode's service
-		return s.listedModels(OpencodeListedModels, fast, "opencode", opencodeListArgs(roots)...)
+		return s.listedModels(roots.Wsl, OpencodeListedModels, fast, "opencode", opencodeListArgs(roots)...)
 	case "grok":
-		catPath := grokCatalogPath()
-		cfgPath := grokConfigPath()
+		catPath := grokCatalogPath(roots)
+		cfgPath := grokConfigPath(roots)
 		if s.models.grokCatalog != nil {
 			catPath = s.models.grokCatalog()
 			cfgPath = filepath.Join(filepath.Dir(catPath), "config.toml")
@@ -970,11 +1002,11 @@ func (s *Service) AgentModels(agent string) []AgentModel {
 	return models
 }
 
-func (s *Service) cachedListedModels(name string, args ...string) []AgentModel {
+func (s *Service) cachedListedModels(wsl, name string, args ...string) []AgentModel {
 	if s == nil {
 		return nil
 	}
-	key := strings.Join(append([]string{name}, args...), " ")
+	key := wslListKey(wsl, strings.Join(append([]string{name}, args...), " "))
 	m := &s.models
 	m.mu.Lock()
 	s.loadModelsDiskCacheLocked()
@@ -1001,16 +1033,16 @@ func (s *Service) effortModels(agent string, roots AgentConfigRoots) []AgentMode
 		}
 		return nil
 	case "pi":
-		return EnrichPiModelEfforts(s.cachedListedModels("pi", "--list-models"), roots)
+		return EnrichPiModelEfforts(s.cachedListedModels(roots.Wsl, "pi", "--list-models"), roots)
 	case "omp":
-		return s.cachedListedModels("omp", "models", "--json")
+		return s.cachedListedModels(roots.Wsl, "omp", "models", "--json")
 	case "agy":
-		return s.cachedListedModels("agy", "models")
+		return s.cachedListedModels(roots.Wsl, "agy", "models")
 	case "opencode":
-		return s.cachedListedModels("opencode", opencodeListArgs(roots)...)
+		return s.cachedListedModels(roots.Wsl, "opencode", opencodeListArgs(roots)...)
 	case "grok":
-		catPath := grokCatalogPath()
-		cfgPath := grokConfigPath()
+		catPath := grokCatalogPath(roots)
+		cfgPath := grokConfigPath(roots)
 		if s != nil && s.models.grokCatalog != nil {
 			catPath = s.models.grokCatalog()
 			cfgPath = filepath.Join(filepath.Dir(catPath), "config.toml")
@@ -1089,14 +1121,7 @@ func (s *Service) effortLaunchArgs(agent, cwd, effort string, args []string) []s
 	if agent != "opencode" && (!ok || len(spec.effort) == 0) {
 		return nil
 	}
-	rootsFn := liveConfigRoots
-	if s != nil && s.models.roots != nil {
-		rootsFn = s.models.roots
-	}
-	if !filepath.IsAbs(cwd) {
-		cwd = ""
-	}
-	roots := rootsFn(cwd)
+	roots := s.modelRoots(cwd)
 	list := s.effortModels(agent, roots)
 	if agent == "opencode" {
 		if spec, ok = opencodeLaunch(list); !ok || len(spec.effort) == 0 {
@@ -1132,12 +1157,12 @@ func (s *Service) effortLaunchArgs(agent, cwd, effort string, args []string) []s
 // levels the agent takes and the arguments that start it on them; an agent
 // with no launch can't be started on a pick.
 func (s *Service) agentLaunchJS(agent, cwd string, fast bool) *jsonx.Object {
-	rootsFn := liveConfigRoots
-	if s.models.roots != nil {
-		rootsFn = s.models.roots
-	}
-	roots := rootsFn(cwd)
+	roots := s.modelRoots(cwd)
 	list, loading := s.agentModels(agent, roots, fast)
+	var problem *jsonx.Object
+	if len(list) == 0 && !loading {
+		problem = s.listProblem(agent, roots).JS()
+	}
 	models := make([]any, 0, len(list))
 	for _, m := range list {
 		models = append(models, m.JS())
@@ -1155,6 +1180,9 @@ func (s *Service) agentLaunchJS(agent, cwd string, fast bool) *jsonx.Object {
 		if loading {
 			out.Set("loading", true)
 		}
+		if problem != nil {
+			out.Set("problem", problem)
+		}
 		return out
 	}
 	launch := jsonx.NewObject()
@@ -1165,14 +1193,17 @@ func (s *Service) agentLaunchJS(agent, cwd string, fast bool) *jsonx.Object {
 		launch.Set("effort", anyStrings(l.effort))
 	}
 	out := obj("models", models, "efforts", anyStrings(l.efforts), "launch", launch)
-	if agent == "opencode" && opencodeSwitches(list) {
-		out.Set("switch", true) // a running chat's can be changed too; older servers can't
+	if agent == "opencode" && roots.Wsl == "" && opencodeSwitches(list) {
+		out.Set("switch", true) // a running chat's can be changed too; older servers can't, nor can one inside WSL
 	}
 	if cur != nil {
 		out.Set("current", cur)
 	}
 	if loading {
 		out.Set("loading", true)
+	}
+	if problem != nil {
+		out.Set("problem", problem)
 	}
 	return out
 }
@@ -1188,13 +1219,10 @@ func (s *Service) agentModelsRoute(w http.ResponseWriter, r *http.Request, _ []b
 	if agent == "" {
 		agent = s.defaultAgent(r.Context())
 	}
-	// `current` reads the chat's folder (cwd=, absolute) for its project settings.
-	cwd := q["cwd"]
-	if !filepath.IsAbs(cwd) {
-		cwd = ""
-	}
+	// `current` reads the chat's folder (cwd=, absolute) for its project
+	// settings; one inside WSL has the distro's agent.
 	fast := q["fast"] == "1" || q["fast"] == "true"
-	out := s.agentLaunchJS(agent, cwd, fast)
+	out := s.agentLaunchJS(agent, q["cwd"], fast)
 	if s.DB != nil && SupportsPermissionMode(agent) {
 		if s.skipPermissions(r.Context()) {
 			out.Set("defaultPermissionMode", PermissionModeBypass)

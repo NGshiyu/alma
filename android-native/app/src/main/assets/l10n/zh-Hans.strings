@@ -654,6 +654,10 @@
 "Unmute Tab" = "取消静音标签页";
 "Unpin" = "取消置顶";
 "Update Alma on the computer to see which is in use" = "更新电脑上的 Alma 才能看到正在使用哪个";
+"“%@” isn't installed there" = "那边没有安装 %@";
+"“%@” took too long" = "“%@” 太久没有回应";
+"“%@” listed no models" = "“%@” 没有列出任何模型";
+"“%@” failed" = "“%@” 出错了";
 "Update Alma on your Mac" = "请更新 Mac 上的 Alma";
 "Update Alma on your computer to create projects from here." = "更新电脑上的 Alma 后即可在这里创建项目。";
 "Update Alma on your computer to follow the subagent's own steps. Its result is below." = "更新电脑上的 Alma 后才能查看子 Agent 的每一步，下面是它的结果。";

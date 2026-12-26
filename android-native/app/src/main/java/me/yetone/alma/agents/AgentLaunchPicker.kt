@@ -209,7 +209,12 @@ fun AgentModelSheet(launch: AgentModelPicking, onDismiss: () -> Unit, initialQue
                     item("picked") { LaunchModelRow(picked, null, null, true, mono = true) { onDismiss() } }
                 }
             }
-            if (sections.isEmpty() && typedID == null) {
+            val why = catalog.problem
+            if (why != null) {
+                item("problem") {
+                    T(why.text, IosFont.footnote, Theme.Text.secondary, Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp))
+                }
+            } else if (sections.isEmpty() && typedID == null) {
                 item("empty") {
                     T("No results", IosFont.subheadline, Theme.Text.secondary, Modifier.fillMaxWidth().padding(24.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
                 }

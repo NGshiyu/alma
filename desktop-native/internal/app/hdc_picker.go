@@ -68,18 +68,19 @@ func (a *App) hdcFetchModels(ps *hdcPaneSt, d *hdcDraft, agent, cwd string) {
 				}
 			}
 		})
-		if ok && opts.Loading {
+		for n := 0; ok && opts.Loading && n < hdsLaunchAsks; n++ {
 			ctx2, cancel2 := context.WithTimeout(context.Background(), 30*time.Second)
-			fullOpts, ok2 := b.AgentLaunchOf(ctx2, agent, cwd)
+			full, ok2 := b.AgentLaunchOf(ctx2, agent, cwd)
 			cancel2()
 			if ok2 {
 				a.update(func() {
-					a.hdsLaunchPut(hostID, agent, cwd, fullOpts)
+					a.hdsLaunchPut(hostID, agent, cwd, full)
 					if k.askFor == key {
-						k.opts = fullOpts
+						k.opts = full
 					}
 				})
 			}
+			opts, ok = full, ok2
 		}
 	}()
 }

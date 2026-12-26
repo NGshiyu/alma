@@ -7088,6 +7088,13 @@
             "defaultEffort": "Default",
             "search": "Search models",
             "noModels": "No models found",
+            "problem": {
+                "missing": "{{name}} isn't installed there",
+                "timeout": "{{command}} took too long",
+                "empty": "{{command}} listed no models",
+                "failed": "{{command}} failed",
+                "failedWith": "{{command}} failed: {{detail}}"
+            },
             "recent": "Recent",
             "other": "Other",
             "custom": "Custom",

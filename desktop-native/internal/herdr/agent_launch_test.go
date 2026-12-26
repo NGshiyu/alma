@@ -168,3 +168,25 @@ func TestAgentLaunchCurrent(t *testing.T) {
 		t.Errorf("non-thinking default model args: %v", got)
 	}
 }
+
+// An empty list says why (Discord: jym); one that came, or that is still on
+// its way, has nothing to say.
+func TestLaunchProblem(t *testing.T) {
+	const why = `"problem":{"code":"failed","command":"omp models --json","detail":"addon is 19.8.6"}`
+	for in, want := range map[string]*LaunchProblem{
+		`{"models":[],` + why + `}`:                                         {"failed", "omp models --json", "addon is 19.8.6"},
+		`{"models":[],"problem":{"code":"missing","command":"agy models"}}`: {"missing", "agy models", ""},
+		`{"models":[],"loading":true,` + why + `}`:                          nil,
+		`{"models":[{"id":"m"}],` + why + `}`:                               nil,
+		`{"models":[],"problem":"no"}`:                                      nil,
+		`{"models":[]}`:                                                     nil,
+	} {
+		var v any
+		if err := json.Unmarshal([]byte(in), &v); err != nil {
+			t.Fatal(err)
+		}
+		if got := ParseAgentLaunch(v).Problem; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v", in, got)
+		}
+	}
+}

@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.support.DefaultsKeyValue
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.KeyValue
+import me.yetone.alma.support.L10n
 
 /** A model the agent can be started on. */
 data class AgentModelOption(
@@ -109,6 +110,26 @@ data class AgentLaunchCurrent(val model: String? = null, val effort: String? = n
     }
 }
 
+/** `problem` of an empty list: the command the computer asked, and how it
+ *  went (missing, timeout, empty or failed). */
+data class AgentLaunchProblem(val code: String, val command: String, val detail: String = "") {
+    val text: String
+        get() = when (code) {
+            "missing" -> L10n.tr("“${command.substringBefore(' ')}” isn't installed there")
+            "timeout" -> L10n.tr("“$command” took too long")
+            "empty" -> L10n.tr("“$command” listed no models")
+            else -> L10n.tr("“$command” failed") + if (detail.isEmpty()) "" else ": $detail"
+        }
+
+    companion object {
+        fun from(j: JsonValue?): AgentLaunchProblem? {
+            val code = j?.get("code")?.string?.takeIf { it.isNotBlank() } ?: return null
+            val command = j["command"]?.string?.takeIf { it.isNotBlank() } ?: return null
+            return AgentLaunchProblem(code, command, j["detail"]?.string.orEmpty())
+        }
+    }
+}
+
 /** GET /api/herdr/models?agent=, decoded. */
 data class AgentLaunchCatalog(
     val models: List<AgentModelOption>,
@@ -129,6 +150,9 @@ data class AgentLaunchCatalog(
     /** The computer switches a running chat's model and level itself (OpenCode
      *  2); an older one, or OpenCode 1, doesn't say so. */
     val switch: Boolean = false,
+    /** Why there is no model to pick; null where there are some, or an older
+     *  computer doesn't say. */
+    val problem: AgentLaunchProblem? = null,
 ) {
     fun model(id: String?): AgentModelOption? = id?.let { m -> models.firstOrNull { it.id == m } }
 
@@ -292,6 +316,7 @@ data class AgentLaunchCatalog(
                 loading = j["loading"]?.bool == true,
                 defaultPermissionMode = j["defaultPermissionMode"]?.string?.takeIf { it == "ask" || it == "bypass" },
                 switch = j["switch"]?.bool == true,
+                problem = if (models.isEmpty() && j["loading"]?.bool != true) AgentLaunchProblem.from(j["problem"]) else null,
             )
         }
 

@@ -7073,6 +7073,13 @@
             "defaultEffort": "默认",
             "search": "搜索模型",
             "noModels": "没有找到模型",
+            "problem": {
+                "missing": "那边没有安装 {{name}}",
+                "timeout": "{{command}} 太久没有回应",
+                "empty": "{{command}} 没有列出任何模型",
+                "failed": "{{command}} 出错了",
+                "failedWith": "{{command}} 出错了：{{detail}}"
+            },
             "recent": "最近",
             "other": "其他",
             "custom": "自定义",

@@ -67,6 +67,38 @@ struct AgentLaunch: Equatable, Sendable {
     /// (OpenCode 2); OpenCode 1 and an older Alma can't.
     var canSwitch = false
 
+    /// Why there is no model to pick; nil where there are some, or an older
+    /// host doesn't say.
+    var problem: Problem?
+
+    /// The command the host asked for an empty list, and how it went
+    /// (missing, timeout, empty or failed).
+    struct Problem: Equatable, Sendable {
+        var code: String
+        var command: String
+        var detail = ""
+
+        init(code: String, command: String, detail: String = "") {
+            self.code = code
+            self.command = command
+            self.detail = detail
+        }
+
+        init?(_ j: JSONValue?) {
+            guard let code = j?["code"]?.string, !code.isEmpty, let command = j?["command"]?.string, !command.isEmpty else { return nil }
+            self.init(code: code, command: command, detail: j?["detail"]?.string ?? "")
+        }
+
+        var text: String {
+            switch code {
+            case "missing": String(localized: "“\(String(command.prefix { $0 != " " }))” isn't installed there")
+            case "timeout": String(localized: "“\(command)” took too long")
+            case "empty": String(localized: "“\(command)” listed no models")
+            default: String(localized: "“\(command)” failed") + (detail.isEmpty ? "" : ": \(detail)")
+            }
+        }
+    }
+
     /// The model (an id or alias as the config has it: "opus",
     /// "claude-opus-5-5") and the level (lowercase); either may be unknown.
     struct Current: Equatable, Sendable {
@@ -109,6 +141,7 @@ struct AgentLaunch: Equatable, Sendable {
         let perm = j?["defaultPermissionMode"]?.string.flatMap { $0 == "ask" || $0 == "bypass" ? $0 : nil }
         self.init(models: models, efforts: strings(j?["efforts"]), modelArgs: strings(launch?["model"]), effortArgs: strings(launch?["effort"]),
                   current: Current(j?["current"]), loading: j?["loading"]?.bool == true, defaultPermissionMode: perm, canSwitch: j?["switch"]?.bool == true)
+        if models.isEmpty, !loading { problem = Problem(j?["problem"]) }
     }
 
     /// Applies an explicit permission mode to raw CLI args (fallback when talking to an older host).
