@@ -7017,7 +7017,16 @@
         "moveToTui": {
             "done": "Moved to the herdr TUI",
             "failed": "Couldn't move it to the herdr TUI: {{error}}",
-            "stayed": "It stayed on Herdr Core: {{why}}"
+            "stayed": "It stayed on Herdr Core: {{why}}",
+            "menu": "Move all to herdr TUI…",
+            "moving": "Moving to the herdr TUI… {{done}}/{{total}}",
+            "moved": "Moved {{count}} to the herdr TUI",
+            "error": "Couldn't move to the herdr TUI",
+            "left": "{{count}} stayed on Herdr Core:",
+            "newOnes": "New workspaces still open in Herdr Core. Settings → General changes that.",
+            "askWhy": "Each reopens there with its conversation. Those at work stay on Herdr Core, and split panes come back as separate tabs.",
+            "askTitle_one": "Move {{count}} chat to the herdr TUI?",
+            "askTitle_other": "Move {{count}} chats to the herdr TUI?"
         },
         "menu": {
             "moveToTui": "Move to herdr TUI",
@@ -7189,9 +7198,8 @@
             }
         },
         "migrate": {
-            "prompt": "{{count}} chats are on the old herdr",
             "why": "Herdr Core fits each terminal to the window, and each chat reopens with its conversation. Moved chats leave the herdr TUI: in a terminal, run hc to attach to them.",
-            "start": "Move to Herdr Core",
+            "start": "Move to Herdr Core…",
             "again": "Move the rest",
             "moving": "Moving to Herdr Core… {{done}}/{{total}}",
             "done": "Moved {{count}} to Herdr Core",
@@ -7204,7 +7212,16 @@
             "all": "Every chat is on Herdr Core",
             "waiting": "{{count}} chats will move to Herdr Core",
             "waitingWhy": "Each moves once it has been idle for a few minutes.",
-            "stuck": "{{count}} chats can't move to Herdr Core"
+            "stuck": "{{count}} chats can't move to Herdr Core",
+            "account": "on another account",
+            "menu": "Move all to Herdr Core…",
+            "ok": "Move",
+            "back": "Move back…",
+            "askWhy": "They leave the herdr TUI, and each reopens on Herdr Core with its conversation. In a terminal, run hc to attach to them. You can move them back at any time.",
+            "prompt_one": "{{count}} chat is in the herdr TUI",
+            "prompt_other": "{{count}} chats are in the herdr TUI",
+            "askTitle_one": "Move {{count}} chat to Herdr Core?",
+            "askTitle_other": "Move {{count}} chats to Herdr Core?"
         },
         "empty": {
             "connecting": "Connecting…",

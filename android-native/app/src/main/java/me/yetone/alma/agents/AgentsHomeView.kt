@@ -280,6 +280,8 @@ fun AgentsHomeView(
     /** Now, a minute at most behind: a chat put off comes back on time. */
     var clock by remember { mutableStateOf(java.time.Instant.now()) }
     var merging by remember { mutableStateOf<PRTarget?>(null) }
+    // The move of every chat of a computer that waits for a yes.
+    var movingAll by remember { mutableStateOf<MoveAllAsk?>(null) }
     /** Hand off… from a row's menu: the chat's computer and its lead pane
      *  as that computer knows it (docs/lead.md). */
     var handOff by remember { mutableStateOf<Pair<AgentFleet.Member, String>?>(null) }
@@ -918,6 +920,36 @@ fun AgentsHomeView(
      *  Alex): the computer's name on top, search shown by a pull, Settings
      *  and More at the foot on the left, a new tab on the right. */
     val asSide = embeddedInPhoneHost || (sidePick != null && workspaceID == null)
+    // Starts a move of every chat of a computer. The note shows how it goes,
+    // though it was closed before.
+    fun moveAll(ask: MoveAllAsk) {
+        Haptics.selection()
+        migrateClosed = migrateClosed.split("\n").filter { it.isNotEmpty() && it != ask.member.id }.joinToString("\n")
+        Defaults.set("agents.migrateClosed", migrateClosed)
+        ask.member.model.moveAll(ask.way)
+    }
+
+    // The More menu's moves of every chat: into Herdr Core while the note
+    // doesn't offer it (closed, or the user keeps chats in the TUI), and back
+    // into the herdr TUI (X: @darkodeve). With several computers that can,
+    // the row opens to them.
+    fun moveAllItems(): List<MenuItem> = buildList {
+        val members = agents?.members.orEmpty()
+        val closed = migrateClosed.split("\n").toSet()
+        fun row(way: HerdrMigration.Way, title: String, symbol: String, can: List<AgentFleet.Member>) {
+            fun ask(m: AgentFleet.Member) { movingAll = MoveAllAsk(m, way, named = members.size > 1) }
+            when (can.size) {
+                0 -> {}
+                1 -> add(MenuItem(title, symbol) { ask(can[0]) })
+                else -> add(MenuItem(title, symbol, children = can.map { m -> MenuItem(m.title, "desktopcomputer") { ask(m) } }))
+            }
+        }
+        row(HerdrMigration.Way.Core, "Move All to Herdr Core…", "square.stack.3d.up", members.filter { m ->
+            m.model.migration?.let { it.canStart && (it.stay || m.id in closed) } == true
+        })
+        row(HerdrMigration.Way.Tui, "Move All to herdr TUI…", "terminal", members.filter { it.model.migration?.canReturn == true })
+    }
+
     fun moreItems(): List<MenuItem> = buildList {
         if (workspaceID == null && snapshot.workspaces.isNotEmpty()) {
             add(MenuItem("All Spaces · ${snapshot.workspaces.size}", "square.stack") { nav?.push(AgentRoute.SPACES) })
@@ -1012,6 +1044,8 @@ fun AgentsHomeView(
                     },
                 ),
             )
+            val moves = moveAllItems()
+            if (moves.isNotEmpty()) { add(MenuItem.Divider); addAll(moves) }
         }
     }
     /** `Section("New Tab in …")`; with no space chosen, each agent is a
@@ -1555,8 +1589,8 @@ fun AgentsHomeView(
             ) { ListLinkTiles(links) }
         }
 
-        // Each computer's note about moving its old herdr chats into Herdr
-        // Core, as at the top of the desktop's agents list.
+        // Each computer's note about moving its chats between the herdr TUI
+        // and Herdr Core, as at the top of the desktop's agents list.
         val closed = migrateClosed.split("\n").filter { it.isNotEmpty() }.toSet()
         val migrating = if (editing) emptyList() else agents?.members.orEmpty().filter { it.model.migration?.shown(it.id in closed) == true }
         for (m in migrating) {
@@ -1564,7 +1598,10 @@ fun AgentsHomeView(
             item("migrate-" + m.id) {
                 MigrateNote(
                     migration, if (agents?.many == true) m.title else null, m.model.snapshot, Modifier.animateItem(),
-                    start = { Haptics.selection(); m.model.migrate() },
+                    start = { go ->
+                        val ask = MoveAllAsk(m, go.way, named = agents?.many == true)
+                        if (go.asks) movingAll = ask else moveAll(ask)
+                    },
                     close = {
                         migrateClosed = (closed + m.id).sorted().joinToString("\n")
                         Defaults.set("agents.migrateClosed", migrateClosed)
@@ -1881,6 +1918,13 @@ fun AgentsHomeView(
     }
     archiveError?.let { e ->
         IosAlert("Couldn't archive the chat", e, listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { archiveError = null })
+    }
+    movingAll?.let { ask ->
+        IosAlert(
+            ask.title, ask.why,
+            listOf(AlertButton("Cancel", AlertButton.Role.Cancel), AlertButton("Move") { moveAll(ask) }),
+            onDismiss = { movingAll = null },
+        )
     }
     snoozing?.let { tab ->
         // `confirmationDialog("Later")`, its title hidden: just the times.
@@ -3681,7 +3725,7 @@ private fun MigrateNote(
     computer: String?,
     snapshot: HerdrSnapshot,
     modifier: Modifier = Modifier,
-    start: () -> Unit,
+    start: (HerdrMigration.Go) -> Unit,
     close: () -> Unit,
     open: (String) -> Unit,
 ) {
@@ -3693,12 +3737,12 @@ private fun MigrateNote(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (m.running) Spinner(size = 14.dp)
+            if (m.busy) Spinner(size = 14.dp)
             Column(Modifier.weight(1f)) {
                 computer?.let { T(it, IosFont.footnote, Theme.Text.secondary, maxLines = 1) }
                 T(m.title, IosFont.subheadline.medium, Theme.Text.primary)
             }
-            if (!m.running) {
+            if (!m.busy) {
                 Box(Modifier.size(28.dp).clip(CircleShape).pressable { close() }, contentAlignment = Alignment.Center) {
                     Sym("xmark", 11.dp, Theme.Text.secondary, contentDescription = me.yetone.alma.support.L10n.tr("Close"))
                 }
@@ -3717,7 +3761,7 @@ private fun MigrateNote(
             }
             if (m.left.size > 4) T("+${m.left.size - 4}", IosFont.footnote, Theme.Text.secondary)
         }
-        m.button?.let { BorderedButton(it, Modifier.padding(top = 6.dp)) { start() } }
+        m.button?.let { go -> BorderedButton(go.label, Modifier.padding(top = 6.dp)) { start(go) } }
     }
 }
 
@@ -3818,5 +3862,20 @@ private fun AgentsConnectingOverlay(onRetry: () -> Unit) {
                 T(L10n.tr("Retry"), IosFont.caption.semibold, Theme.Text.primary)
             }
         }
+    }
+}
+
+/** A move of every chat of a computer, waiting for a yes. It keeps its
+ *  words: while the dialog leaves, the counts already change. */
+private class MoveAllAsk(val member: AgentFleet.Member, val way: HerdrMigration.Way, named: Boolean) {
+    val title: String
+    val why: String
+
+    init {
+        val (question, reason) = (member.model.migration ?: HerdrMigration()).question(way)
+        val asks = me.yetone.alma.support.L10n.tr(question)
+        // The list holds several computers: say which.
+        title = if (named) "${member.title}\n$asks" else asks
+        why = reason
     }
 }

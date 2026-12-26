@@ -1165,6 +1165,14 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     /// ALMA_DEV_HERDR_ACCOUNTS=1: further logins of Claude Code and Codex,
     /// and a workspace (hc:w7) whose new chats can start on them.
     private static let accounts = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ACCOUNTS"] == "1"
+    /// ALMA_DEV_HERDR_MOVE=tui: three chats in the herdr TUI, for the note
+    /// that offers to move them; =core: six on Herdr Core, moved before, that
+    /// can go back. A move ends at once; its route goes to the prompt log.
+    private static let move = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_MOVE"] ?? ""
+    private var migration: JSONValue = FakeHerdrBackend.move == "core"
+        ? ["type": "migrate", "legacy": 0, "core": "running", "on_core": 6,
+           "state": ["running": false, "total": 6, "done": 6, "moved": 6, "skipped": [], "finished_at": 1]]
+        : ["type": "migrate", "legacy": 3, "core": "running"]
     private var openCodeRuns: [String: JSONValue] = ["model": "claude-opus-5-5", "modelProvider": "work", "contextTokens": 48200]
     /// What the stand-in Mac's settings start as (ALMA_DEV_HERDR_FOLD).
     static let macSettings: [String: JSONValue] = {
@@ -1546,6 +1554,15 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             // prompt log, and it opens as p5.
             log(prompt: "launch " + (body.flatMap { JSONValue.parse($0) }?["args"]?.array ?? []).compactMap(\.string).joined(separator: " "))
             json = ["state": "done", "pane_id": "p5"]
+        } else if !Self.move.isEmpty, path == "/api/herdr/migrate" || path == "/api/herdr/move-to-tui" {
+            log(prompt: path + (body.map { " " + String(decoding: $0, as: UTF8.self) } ?? ""))
+            json = path.hasSuffix("migrate")
+                ? ["type": "migrate", "legacy": 0, "core": "running", "on_core": 3,
+                   "state": ["running": false, "total": 3, "done": 3, "moved": 3, "skipped": [], "finished_at": 1]]
+                : ["type": "migrate", "legacy": 5, "core": "running", "on_core": 1, "stay": true,
+                   "back": ["running": false, "total": 6, "done": 6, "moved": 5, "finished_at": 1,
+                            "skipped": [["pane_id": "p1", "title": "Fix the iOS archive", "reason": "busy"]]]]
+            lock.withLock { migration = json }
         } else if Self.accounts, path == "/api/herdr/agents" {
             json = ["installed": ["claude", "codex"],
                     "accounts": [["id": "acc1", "name": "Work", "agent": "claude"], ["id": "acc2", "name": "Personal", "agent": "codex"]]]
@@ -1951,6 +1968,7 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         let socket = FakeSocket(first: String(decoding: hello.encoded(), as: UTF8.self))
         lock.withLock { events = socket }
         socket.push(archivedEvent())
+        if !Self.move.isEmpty { socket.push(String(decoding: lock.withLock { migration }.encoded(), as: UTF8.self)) }
         if let after = Self.blockAfter, lock.withLock({ () -> Bool in defer { blockScheduled = true }; return !blockScheduled }) {
             Task {
                 try? await Task.sleep(for: .seconds(after))

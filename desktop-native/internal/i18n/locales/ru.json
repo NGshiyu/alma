@@ -7062,7 +7062,18 @@
         "moveToTui": {
             "done": "Перенесено в herdr TUI",
             "failed": "Не удалось перенести в herdr TUI: {{error}}",
-            "stayed": "Остался в Herdr Core: {{why}}"
+            "stayed": "Остался в Herdr Core: {{why}}",
+            "menu": "Все в herdr TUI…",
+            "moving": "Переношу в herdr TUI… {{done}}/{{total}}",
+            "moved": "Перенесено в herdr TUI: {{count}}",
+            "error": "Не удалось перенести в herdr TUI",
+            "left": "Остались в Herdr Core: {{count}}",
+            "newOnes": "Новые рабочие области по-прежнему открываются в Herdr Core. Это меняется в «Настройки → Общие».",
+            "askWhy": "Каждый откроется там вместе со своей беседой. Занятые останутся в Herdr Core, а разделённые панели вернутся отдельными вкладками.",
+            "askTitle_one": "Перенести {{count}} чат в herdr TUI?",
+            "askTitle_few": "Перенести {{count}} чата в herdr TUI?",
+            "askTitle_many": "Перенести {{count}} чатов в herdr TUI?",
+            "askTitle_other": "Перенести {{count}} чата в herdr TUI?"
         },
         "menu": {
             "moveToTui": "Перенести в herdr TUI",
@@ -7234,9 +7245,8 @@
             }
         },
         "migrate": {
-            "prompt": "На старом herdr чатов: {{count}}",
             "why": "Herdr Core подгоняет каждый терминал под окно, и каждый чат открывается вместе со своей беседой. Перенесённые чаты уходят из терминального интерфейса herdr: в терминале выполните hc, чтобы подключиться к ним.",
-            "start": "Перенести в Herdr Core",
+            "start": "Перенести в Herdr Core…",
             "again": "Перенести остальные",
             "moving": "Переношу в Herdr Core… {{done}}/{{total}}",
             "done": "Перенесено в Herdr Core: {{count}}",
@@ -7249,7 +7259,20 @@
             "all": "Все чаты в Herdr Core",
             "waiting": "Переедут в Herdr Core чатов: {{count}}",
             "waitingWhy": "Каждый переедет, когда простоит без дела несколько минут.",
-            "stuck": "Не перенести в Herdr Core: {{count}} чатов"
+            "stuck": "Не перенести в Herdr Core: {{count}} чатов",
+            "account": "под другим аккаунтом",
+            "menu": "Все в Herdr Core…",
+            "ok": "Перенести",
+            "back": "Вернуть обратно…",
+            "askWhy": "Они уйдут из терминального интерфейса herdr и откроются в Herdr Core вместе со своими беседами. В терминале выполните hc, чтобы подключиться к ним. Вернуть их обратно можно в любой момент.",
+            "prompt_one": "В herdr TUI чатов: {{count}}",
+            "prompt_few": "В herdr TUI чатов: {{count}}",
+            "prompt_many": "В herdr TUI чатов: {{count}}",
+            "prompt_other": "В herdr TUI чатов: {{count}}",
+            "askTitle_one": "Перенести {{count}} чат в Herdr Core?",
+            "askTitle_few": "Перенести {{count}} чата в Herdr Core?",
+            "askTitle_many": "Перенести {{count}} чатов в Herdr Core?",
+            "askTitle_other": "Перенести {{count}} чата в Herdr Core?"
         },
         "empty": {
             "connecting": "Подключение…",

@@ -78,6 +78,15 @@ Everything herdr has, Alma has too:
 - Sort the sidebar as in herdr, by status, or by name.
 - **Worktree…** in a workspace's menu gives every new chat its own copy of the code, on a branch of its own. If the folder isn't a repository but holds a few side by side, such as `api` and `web`, a chat gets a worktree of each, all on the same new branch, with files like `AGENTS.md` copied along.
 
+## Herdr Core and the herdr TUI
+
+Alma runs agents in Herdr Core. If you already have chats in the herdr TUI, a note above the list offers to move them.
+
+- Alma asks before it moves everything. The chats leave the herdr TUI and reopen on Herdr Core with their conversations; in a terminal, `hc` attaches to them.
+- To go back, choose **Move all to herdr TUI…** in the list's **More** menu, on the computer or the phone, while the herdr TUI is running. On the computer, right-click a chat to move just that one.
+- A chat that is at work stays where it is. When it is done, **Move the rest** takes it along. Chats on an extra agent account stay on Herdr Core.
+- **Settings › General › New workspaces open in** decides where new ones start.
+
 ## Other computers
 
 One Alma can drive the agents of several computers. In **Add computer…**, paste the pairing link from **Settings › Remote Access** in Alma on the other computer. Alma connects straight over the local network when it can, and through the end-to-end encrypted Alma relay otherwise.

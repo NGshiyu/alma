@@ -318,6 +318,8 @@ struct AgentsHomeView: View {
     @State private var foldersOf: HerdrWorkspace?
     @State private var worktreeOf: HerdrWorkspace?
     @State private var merging: PRTarget?
+    /// The move of every chat of a computer that waits for a yes.
+    @State private var movingAll: MoveAllAsk?
     /// The workspace a new Claude tab is starting in.
     @State private var starting: String?
     @State private var startError: String?
@@ -582,7 +584,7 @@ struct AgentsHomeView: View {
         ]
         let sheets: [AnyHashable?] = [
             renaming?.id, closing?.id, renamingSpace?.id, closingSpace?.id, foldersOf?.id, worktreeOf?.id,
-            merging?.id, snoozing?.id, handOff, handOffShown, creatingWorkspace, simulatorsShown, gamesShown,
+            merging?.id, movingAll?.id, snoozing?.id, handOff, handOffShown, creatingWorkspace, simulatorsShown, gamesShown,
             simulator, desktop.map(ObjectIdentifier.init),
         ]
         let handed: [AnyHashable?] = [
@@ -878,6 +880,7 @@ struct AgentsHomeView: View {
         }
         .modifier(TabDialogs(agents: agents, renaming: $renaming, closing: $closing, renamingSpace: $renamingSpace, closingSpace: $closingSpace, startError: $startError))
         .modifier(PRMergeDialog(agents: agents?.primary?.model, merging: $merging))
+        .modifier(MoveAllDialog(ask: $movingAll, move: moveAll))
         .leadHandOff(context: handOff, isPresented: $handOffShown)
         .alert("Couldn't archive the chat", isPresented: Binding(get: { archiveError != nil }, set: { if !$0 { archiveError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -1306,9 +1309,42 @@ struct AgentsHomeView: View {
         .listSectionSeparator(.hidden)
     }
 
-    /// The note about moving each computer's old herdr chats into Herdr
-    /// Core, as at the top of the desktop's agents list. The section stays
-    /// when it has nothing to show (see rows()).
+    /// Starts a move of every chat of a computer. The note shows how it goes,
+    /// though it was closed before.
+    private func moveAll(_ ask: MoveAllAsk) {
+        Haptics.selection()
+        migrateClosed = migrateClosed.split(separator: "\n").map(String.init).filter { $0 != ask.member }.joined(separator: "\n")
+        Task { await ask.model.moveAll(ask.way) }
+    }
+
+    /// The More menu's moves of every chat: into Herdr Core while the note
+    /// doesn't offer it (closed, or the user keeps chats in the TUI), and
+    /// back into the herdr TUI (X: @darkodeve). With several computers that
+    /// can, the row opens to them.
+    private func moveAllItems(_ agents: AgentFleet?) -> [AttachMenuItem] {
+        let members = agents?.members ?? []
+        let closed = Set(migrateClosed.split(separator: "\n").map(String.init))
+        func item(_ way: HerdrMigration.Way, _ title: String, _ image: String, _ can: [AgentFleet.Member]) -> AttachMenuItem? {
+            func ask(_ m: AgentFleet.Member) { movingAll = MoveAllAsk(m, way: way, named: members.count > 1) }
+            if can.count > 1 {
+                return AttachMenuItem(title: title, image: image, children: can.map { m in AttachMenuItem(title: m.title, image: "desktopcomputer") { ask(m) } })
+            }
+            return can.first.map { m in AttachMenuItem(title: title, image: image) { ask(m) } }
+        }
+        var rows = [
+            item(.core, String(localized: "Move All to Herdr Core…"), "square.stack.3d.up", members.filter {
+                guard let m = $0.model.migration else { return false }
+                return m.canStart && (m.stay || closed.contains($0.id))
+            }),
+            item(.tui, String(localized: "Move All to herdr TUI…"), "terminal", members.filter { $0.model.migration?.canReturn == true }),
+        ].compactMap(\.self)
+        if !rows.isEmpty { rows[0].startsGroup = true }
+        return rows
+    }
+
+    /// The note about moving a computer's chats between the herdr TUI and
+    /// Herdr Core, as at the top of the desktop's agents list. The section
+    /// stays when it has nothing to show (see rows()).
     private var migrateSection: some View {
         let agents = fleet
         let closed = Set(migrateClosed.split(separator: "\n").map(String.init))
@@ -1317,8 +1353,9 @@ struct AgentsHomeView: View {
             ForEach(notes, id: \.id) { m in
                 if let migration = m.model.migration {
                     MigrateNote(migration: migration, computer: agents?.many == true ? m.title : nil, snapshot: m.model.snapshot) {
-                        Haptics.selection()
-                        Task { await m.model.migrate() }
+                        guard let button = migration.button else { return }
+                        let ask = MoveAllAsk(m, way: button.way, named: agents?.many == true)
+                        if button.asks { movingAll = ask } else { moveAll(ask) }
                     } close: {
                         migrateClosed = closed.union([m.id]).sorted().joined(separator: "\n")
                     } open: { pane in
@@ -2640,7 +2677,10 @@ struct AgentsHomeView: View {
             withAnimation(Motion.snappy) { editMode = .active }
         })
         rows.append(sortItem(String(localized: "Sort Chats"), selection: $chatSort))
-        if workspaceID == nil { rows.append(sortItem(String(localized: "Sort Spaces"), selection: $spaceSort)) }
+        if workspaceID == nil {
+            rows.append(sortItem(String(localized: "Sort Spaces"), selection: $spaceSort))
+            rows += moveAllItems(agents)
+        }
         return rows
     }
 
@@ -4201,8 +4241,9 @@ private struct NewWorkspaceSheet: View {
 
 /// herdr isn't running on the computer: install Herdr Core there, or start
 /// it, from here. The computer reports how it goes.
-/// One computer's note about moving its old herdr chats into Herdr Core:
-/// where it stands, the chats that stayed, and the button that starts it.
+/// One computer's note about moving its chats between the herdr TUI and
+/// Herdr Core: where it stands, the chats that stayed, and the button that
+/// starts it.
 private struct MigrateNote: View {
     let migration: HerdrMigration
     /// The computer's name, when the list holds several.
@@ -4216,12 +4257,12 @@ private struct MigrateNote: View {
         let m = migration
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if m.running { SpinnerMark().font(.subheadline) }
+                if m.busy { SpinnerMark().font(.subheadline) }
                 Text(computer.map { "\($0) · \(m.title)" } ?? m.title)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.Text.primary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if !m.running {
+                if !m.busy {
                     Button(action: close) {
                         Image(systemName: "xmark")
                             .font(.caption2.weight(.semibold))
@@ -4255,8 +4296,8 @@ private struct MigrateNote: View {
                     Text("+\(m.left.count - 4)").font(.footnote).foregroundStyle(Theme.Text.secondary)
                 }
             }
-            if let label = m.button {
-                Button(label, action: start)
+            if let button = m.button {
+                Button(button.label, action: start)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .padding(.top, 6)

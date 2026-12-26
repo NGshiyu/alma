@@ -260,6 +260,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  [live], the computer isn't answering and this is last time's. */
     internal fun devLanded(m: Map<String, HerdrLanded>) { landed = m }
 
+    internal fun devMigration(j: JsonValue) { migration = HerdrMigration.from(j) }
+
     internal fun devShow(snap: HerdrSnapshot, live: Boolean = true) {
         snapshot = snap
         available = true
@@ -1815,14 +1817,16 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
     }
 
-    /** Has the computer's Alma move the old herdr's chats into Herdr Core,
-     *  installing or starting Herdr Core first. /ws/herdr says how it goes. */
-    fun migrate() {
-        val begun = (migration ?: HerdrMigration()).begun()
+    /** Has the computer's Alma move every chat into Herdr Core, installing or
+     *  starting Herdr Core first, or back into the herdr TUI. /ws/herdr says
+     *  how it goes. */
+    fun moveAll(way: HerdrMigration.Way) {
+        val begun = (migration ?: HerdrMigration()).begun(way)
         migration = begun
         scope.launch {
             val message = try {
-                val r = backend.post("/api/herdr/migrate", JsonValue.of())
+                val r = if (way == HerdrMigration.Way.Core) backend.post("/api/herdr/migrate", JsonValue.of())
+                else backend.post("/api/herdr/move-to-tui", JsonValue.of("all" to true))
                 if (r.isOK) {
                     r.json?.takeIf { it["type"]?.string == "migrate" }?.let { migration = HerdrMigration.from(it) }
                     return@launch
@@ -1833,7 +1837,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             } catch (e: Throwable) {
                 me.yetone.alma.support.ErrorText.of(e, e.toString())
             }
-            migration = begun.copy(running = false, error = message, finished = true)
+            migration = begun.failed(way, message)
         }
     }
 

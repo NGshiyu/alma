@@ -7002,7 +7002,16 @@
         "moveToTui": {
             "done": "已移到 herdr TUI",
             "failed": "无法移到 herdr TUI：{{error}}",
-            "stayed": "没有移动，仍在 Herdr Core：{{why}}"
+            "stayed": "没有移动，仍在 Herdr Core：{{why}}",
+            "menu": "全部移到 herdr TUI…",
+            "moving": "正在移到 herdr TUI… {{done}}/{{total}}",
+            "moved": "已把 {{count}} 个移到 herdr TUI",
+            "error": "无法移到 herdr TUI",
+            "left": "{{count}} 个留在 Herdr Core：",
+            "newOnes": "新工作区仍会打开在 Herdr Core，可以在 设置 → 通用 里改。",
+            "askWhy": "每个对话都带着原来的会话在那里重新打开。正在工作的留在 Herdr Core，分屏会变回单独的标签页。",
+            "askTitle_one": "把 {{count}} 个对话移到 herdr TUI？",
+            "askTitle_other": "把 {{count}} 个对话移到 herdr TUI？"
         },
         "menu": {
             "moveToTui": "移到 herdr TUI",
@@ -7174,22 +7183,30 @@
             }
         },
         "migrate": {
-            "prompt": "{{count}} 个对话还在旧版 herdr",
-            "why": "Herdr Core 的终端会撑满窗口，每个对话都带着原来的会话重新打开。迁过去的对话不再出现在 herdr TUI 里，在终端里运行 hc 连上它们。",
-            "start": "迁移到 Herdr Core",
-            "again": "迁移剩下的",
-            "moving": "正在迁移到 Herdr Core… {{done}}/{{total}}",
-            "done": "已迁移 {{count}} 个到 Herdr Core",
-            "error": "迁移到 Herdr Core 失败",
-            "left": "{{count}} 个留在原处，空闲后可再迁移：",
+            "why": "Herdr Core 的终端会撑满窗口，每个对话都带着原来的会话重新打开。移过去的对话不再出现在 herdr TUI 里，在终端里运行 hc 连上它们。",
+            "start": "移到 Herdr Core…",
+            "again": "移动剩下的",
+            "moving": "正在移到 Herdr Core… {{done}}/{{total}}",
+            "done": "已把 {{count}} 个移到 Herdr Core",
+            "error": "无法移到 Herdr Core",
+            "left": "{{count}} 个留在原处，空闲后可以再移：",
             "busy": "正在工作",
             "running": "正在运行程序",
             "unsupported": "无法重开会话",
-            "failed": "未能迁移",
+            "failed": "没有移动",
             "all": "所有对话都已在 Herdr Core",
             "waiting": "还有 {{count}} 个对话会移到 Herdr Core",
             "waitingWhy": "每个对话空闲几分钟后会自己移过去。",
-            "stuck": "{{count}} 个对话无法移到 Herdr Core"
+            "stuck": "{{count}} 个对话无法移到 Herdr Core",
+            "account": "在另一个账号上",
+            "menu": "全部移到 Herdr Core…",
+            "ok": "移动",
+            "back": "移回去…",
+            "askWhy": "它们会离开 herdr TUI，带着原来的会话在 Herdr Core 里重新打开。在终端里运行 hc 可以连上它们，之后随时能移回去。",
+            "prompt_one": "{{count}} 个对话在 herdr TUI 里",
+            "prompt_other": "{{count}} 个对话在 herdr TUI 里",
+            "askTitle_one": "把 {{count}} 个对话移到 Herdr Core？",
+            "askTitle_other": "把 {{count}} 个对话移到 Herdr Core？"
         },
         "empty": {
             "connecting": "正在连接…",

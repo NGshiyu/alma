@@ -6953,7 +6953,16 @@
         "moveToTui": {
             "done": "herdr TUI に移動しました",
             "failed": "herdr TUI に移動できませんでした：{{error}}",
-            "stayed": "Herdr Core に残りました：{{why}}"
+            "stayed": "Herdr Core に残りました：{{why}}",
+            "menu": "すべて herdr TUI へ…",
+            "moving": "herdr TUI に移動中… {{done}}/{{total}}",
+            "moved": "{{count}} 件を herdr TUI に移動しました",
+            "error": "herdr TUI に移動できませんでした",
+            "left": "{{count}} 件は Herdr Core に残りました：",
+            "newOnes": "新しいワークスペースは引き続き Herdr Core で開きます。設定 → 一般 で変更できます。",
+            "askWhy": "それぞれ会話を引き継いで開き直されます。作業中のものは Herdr Core に残り、分割したペインは別々のタブになります。",
+            "askTitle_one": "{{count}} 件のチャットを herdr TUI に移しますか？",
+            "askTitle_other": "{{count}} 件のチャットを herdr TUI に移しますか？"
         },
         "menu": {
             "moveToTui": "herdr TUI に移動",
@@ -7125,9 +7134,8 @@
             }
         },
         "migrate": {
-            "prompt": "{{count}} 件のチャットが旧 herdr にあります",
             "why": "Herdr Core ではターミナルがウィンドウに合わせて広がり、各チャットは会話を引き継いで開き直されます。移したチャットは herdr TUI には出なくなります。ターミナルでは hc を実行して接続します。",
-            "start": "Herdr Core に移行",
+            "start": "Herdr Core に移行…",
             "again": "残りを移行",
             "moving": "Herdr Core に移行中… {{done}}/{{total}}",
             "done": "{{count}} 件を Herdr Core に移行しました",
@@ -7140,7 +7148,16 @@
             "all": "すべてのチャットが Herdr Core にあります",
             "waiting": "{{count}} 件のチャットが Herdr Core に移ります",
             "waitingWhy": "それぞれ数分間アイドルになると移ります。",
-            "stuck": "{{count}} 件のチャットは Herdr Core に移せません"
+            "stuck": "{{count}} 件のチャットは Herdr Core に移せません",
+            "account": "別のアカウント",
+            "menu": "すべて Herdr Core へ…",
+            "ok": "移動",
+            "back": "元に戻す…",
+            "askWhy": "herdr TUI からは出て、会話を引き継いで Herdr Core で開き直されます。ターミナルでは hc を実行して接続します。いつでも元に戻せます。",
+            "prompt_one": "{{count}} 件のチャットが herdr TUI にあります",
+            "prompt_other": "{{count}} 件のチャットが herdr TUI にあります",
+            "askTitle_one": "{{count}} 件のチャットを Herdr Core に移しますか？",
+            "askTitle_other": "{{count}} 件のチャットを Herdr Core に移しますか？"
         },
         "empty": {
             "connecting": "接続中…",
