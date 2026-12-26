@@ -501,6 +501,23 @@ func quotaResetTime(iso string, now time.Time) string {
 	return fxSysMonthDay(t)
 }
 
+// quotaByGroup puts the windows of one group of models together, in the
+// order the groups come in.
+func quotaByGroup(all []api.GatewayQuotaWindow) []api.GatewayQuotaWindow {
+	at := map[string]int{}
+	for i, w := range all {
+		if _, ok := at[w.Group]; !ok {
+			at[w.Group] = i
+		}
+	}
+	if len(at) < 2 {
+		return all
+	}
+	out := slices.Clone(all)
+	slices.SortStableFunc(out, func(x, y api.GatewayQuotaWindow) int { return at[x.Group] - at[y.Group] })
+	return out
+}
+
 func (a *App) quotaRow(c *ui.Context, p *theme.Palette, q *api.QuotaAccount) {
 	g := &a.sb.quota
 	small := func(text string, fg ui.Color) ui.Element {
@@ -535,7 +552,20 @@ func (a *App) quotaRow(c *ui.Context, p *theme.Palette, q *api.QuotaAccount) {
 				}
 			}
 		})
-		for i, w := range q.Windows {
+		group := ""
+		for i, w := range quotaByGroup(q.Windows) {
+			// The models a window is for stand once above their windows:
+			// beside them there is only room for one of the two names.
+			if w.Group != group {
+				group = w.Group
+				if group != "" {
+					name := small(group, p.Foreground.Alpha(0.8)).PaddingStart(20.5)
+					if i > 0 {
+						name.Margin(3.25, 0, 0, 0)
+					}
+				}
+			}
+			w.Group = ""
 			ui.Row(c.Key(i)).Height(16.25).Gap(8).AlignItems(ui.Center).PaddingStart(20.5).Children(func() {
 				if w.Text != "" || w.Unlimited {
 					small(gwQuotaWindowName(w), p.MutedForeground).Grow(1).MinWidth(0)
