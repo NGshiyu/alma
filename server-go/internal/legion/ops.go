@@ -1848,6 +1848,19 @@ func (s *Service) Answer(ctx context.Context, b *jsonx.Object) (any, error) {
 	if a == nil || id == "" {
 		return nil, lerr(404, "no such question")
 	}
+	if a.AnsweredAt != nil {
+		// Closed meanwhile (another device, or the commander): the view says so.
+		return s.opView(op), nil
+	}
+	if b.Val("dismiss") == true {
+		if !inWords(a) {
+			return nil, lerr(400, "this question needs an answer")
+		}
+		s.closeAsk(a, "")
+		s.tell(op, "The user closed the question \""+cut(a.Text, 300)+"\" without an answer there. If they answered it in this conversation, go by that; if not, decide it yourself and carry on.")
+		s.save()
+		return s.opView(op), nil
+	}
 	answer := ""
 	if t, ok := b.Val("answer").(string); ok {
 		answer = cut(jsonx.TrimJS(t), 4000)
@@ -1895,6 +1908,47 @@ func (s *Service) Answer(ctx context.Context, b *jsonx.Object) (any, error) {
 	}
 	s.save()
 	return s.opView(op), nil
+}
+
+// inWords reports a question the user may answer in their own words: the
+// commander's (for itself or a member) and a standstill. The budget and a
+// rework need one of their answers, and a waiting member is answered in
+// its own chat.
+func inWords(a *Ask) bool { return !a.Auto && (a.Kind == "" || isStall(a)) }
+
+// Answered closes a question the user answered in the commander's
+// conversation: left open, it kept asking for something that was nowhere
+// to be confirmed.
+func (s *Service) Answered(b *jsonx.Object) (any, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	op, err := s.commanding(b)
+	if err != nil {
+		return nil, err
+	}
+	id := str(b.Val("ask"))
+	for _, a := range op.Asks {
+		if id == "" || a.ID != id {
+			continue
+		}
+		if a.AnsweredAt != nil {
+			return s.opView(op), nil
+		}
+		if !inWords(a) {
+			return nil, lerr(400, "only the user can answer this one, on its card")
+		}
+		text := ""
+		if t, ok := b.Val("text").(string); ok {
+			text = cut(jsonx.TrimJS(t), 4000)
+		}
+		s.closeAsk(a, text)
+		if text != "" {
+			s.feed(op, "answer", a.From, text, nil, a.ID)
+		}
+		s.save()
+		return s.opView(op), nil
+	}
+	return nil, lerr(404, "no such question")
 }
 
 // Order is the user's order to one member (or, for the commander's

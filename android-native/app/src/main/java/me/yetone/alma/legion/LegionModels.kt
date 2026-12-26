@@ -93,7 +93,8 @@ data class LegionSummary(
     /** Members at work (starting or working), not waiting on the user. */
     val working: Int,
 ) {
-    enum class Stage { Briefing, Round, Paused }
+    /** ToConfirm: the plan is filed and waits for the user's Go. */
+    enum class Stage { Briefing, ToConfirm, Round, Paused }
 }
 
 object Legion {
@@ -104,7 +105,7 @@ object Legion {
         val working = op.members.count { (it.state == "working" || it.state == "starting") && it.callsign !in waiting }
         val stage = when {
             op.paused -> LegionSummary.Stage.Paused
-            op.briefing -> LegionSummary.Stage.Briefing
+            op.briefing -> if (op.rounds.isEmpty()) LegionSummary.Stage.Briefing else LegionSummary.Stage.ToConfirm
             else -> LegionSummary.Stage.Round
         }
         return LegionSummary(
@@ -140,18 +141,18 @@ object Legion {
     /** The stage word on the bar. */
     fun stage(s: LegionSummary): String = when (s.stage) {
         LegionSummary.Stage.Paused -> LegionL.paused
+        LegionSummary.Stage.ToConfirm -> LegionL.toConfirm
         LegionSummary.Stage.Briefing -> LegionL.briefing
         LegionSummary.Stage.Round -> LegionL.round(s.round)
     }
 
-    /** The open question from [callsign], newest first. */
-    fun openAsk(asks: List<LegionAsk>, callsign: String): LegionAsk? = asks.lastOrNull { it.open && it.from == callsign }
+    /** Who asks: the member, or the commander. */
+    fun asker(v: LegionView, ask: LegionAsk): String =
+        v.op.members.firstOrNull { it.callsign == ask.from }?.let { titleCase(it.callsign) } ?: LegionL.commander
 
-    /** Open questions from no member (the commander's: over budget, say). */
-    fun looseAsks(v: LegionView): List<LegionAsk> {
-        val names = v.op.members.map { it.callsign }.toSet()
-        return v.op.openAsks.filter { it.from !in names }
-    }
+    /** A question that takes any answer: not the agent's own, and not one
+     *  with set answers (over budget, sent back too often). */
+    fun inWords(ask: LegionAsk): Boolean = !ask.auto && (ask.kind.isNullOrEmpty() || ask.kind == "stall")
 
     /** `Claude Code · opus`. */
     fun meta(m: LegionMember): String = listOfNotNull(LeadL.agent(m.agent), m.model).joinToString(" · ")
@@ -195,6 +196,11 @@ object LegionL {
 
     val briefing get() = p("Briefing", "简报", "ブリーフィング")
     val paused get() = p("Paused", "已暂停", "一時停止中")
+    val toConfirm get() = p("To confirm", "待确认", "確認待ち")
+    val ownWords get() = p("Answer in your own words…", "用你自己的话回答…", "自分の言葉で答える…")
+    val other get() = p("Other…", "其他…", "その他…")
+    val answeredInChat get() = p("Already answered in the chat", "已在对话里回答过", "チャットで回答済み")
+    val send get() = p("Send", "发送", "送信")
     fun round(n: Int) = p("Round $n", "第 $n 轮", "ラウンド $n")
     val pause get() = p("Pause", "暂停", "一時停止")
     val resume get() = p("Resume", "继续", "再開")

@@ -808,6 +808,7 @@ const LegionSkill = "---\n" +
 	"| `alma legion take <callsign> DIR --tests 38/38` | An area changed and its tests pass. |\n" +
 	"| `alma legion report <callsign> \"<line>\" [--dir DIR --progress 0.5]` | Progress worth telling. |\n" +
 	"| `alma legion ask <callsign\\|me> \"<question>\" --option \"<a>\" …` | A question only the user can answer; the answer comes back as a message. |\n" +
+	"| `alma legion answered <id> \"<their answer>\"` | The user answered that question in the conversation: close it, or it goes on asking them. |\n" +
 	"| `alma legion lesson <callsign> \"<text>\"` | A rework, and what the unit should do differently from now on. |\n" +
 	"| `alma legion watch` | The operation as it stands. |\n" +
 	"| `alma legion debrief [--rework CALLSIGN --why \"<lesson>\"] [--signoff] [--end \"<why>\" [--lost]]` | Run the objectives. All green ends it as won and updates ranks. `--end` stops it by hand (neither won nor lost); `--end … --lost` records a defeat. |\n" +

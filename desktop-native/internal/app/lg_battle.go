@@ -57,6 +57,9 @@ type lgOpUI struct {
 	feedAll  bool
 	retry    bool
 	retPres  presence
+	words    map[string]*string // a question's id → the answer being typed
+	typing   string             // the question whose field takes the focus once
+	reveal   string             // what the squad bar was pressed for: "asks", "go"
 }
 
 type lgBattleState struct {
@@ -88,7 +91,7 @@ func (a *App) lgb() *lgBattleState {
 func (st *lgBattleState) opUI(id string) *lgOpUI {
 	u := st.ui[id]
 	if u == nil {
-		u = &lgOpUI{choices: map[string]string{}}
+		u = &lgOpUI{choices: map[string]string{}, words: map[string]*string{}}
 		st.ui[id] = u
 	}
 	return u
@@ -474,6 +477,7 @@ func (a *App) lgBriefCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView) 
 		}
 		lgCardHead(c, p, i18n.T("legion.brief.title", "Briefing"), v.Squad.Name+" · "+lgFormation(v.Squad.Formation), state)
 		ui.Text(c, op.Task).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground.Alpha(.86)).MaxLines(3).Ellipsis("…")
+		a.lgAsks(c, p, v, u)
 		if sc := op.Scouting; sc != nil {
 			line := i18n.T("legion.brief.scoutDone", "{{name}} scouted · read {{n}} files · {{t}}", "name", lgCallsign(sc.By), "n", strconv.Itoa(sc.Files), "t", lgMins(float64(sc.Ms)/60000))
 			g4Xs(c, "✓ "+line, p.MutedForeground)
@@ -503,7 +507,12 @@ func (a *App) lgBriefCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView) 
 			line += " · " + i18n.T("legion.order.budget", "Budget ${{n}}", "n", strconv.FormatFloat(v.Squad.Orders.Budget, 'f', -1, 64))
 			ui.Text(c, line).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground)
 		}
-		ui.Row(c.Key("lg-brief-btns")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+		btns := ui.Row(c.Key("lg-brief-btns")).FillWidth().Gap(6).AlignItems(ui.Center)
+		if u.reveal == "go" {
+			u.reveal = ""
+			btns.ScrollIntoView()
+		}
+		btns.Children(func() {
 			if g4Btn(c.Key("lg-brief-open"), p, g4B{v: g4Ghost, sm: true, icon: lgIOpen, iconSize: 12, label: i18n.T("legion.op.open", "Open commander")}).Clicked() {
 				a.lgOpenRef(op.Lead)
 			}
@@ -655,6 +664,7 @@ func (a *App) lgFight(c *ui.Context, p *theme.Palette, v *api.LegionOpView) {
 				lgRoundsBar(c, p, op)
 			}
 		})
+		a.lgAsks(c, p, v, u)
 		if op.Board != nil {
 			lgBoard(c, p, "lg-f-board", op.Board, op.Members, 170)
 			lgBoardLegend(c, p, op.Board)
@@ -668,12 +678,6 @@ func (a *App) lgFight(c *ui.Context, p *theme.Palette, v *api.LegionOpView) {
 		// A failed debrief: again for one, someone else, or retreat.
 		if n := len(op.Debriefs); n > 0 {
 			a.lgFailedRuns(c, p, v, u, op.Debriefs[n-1])
-		}
-		// Questions not answered, then the report.
-		for _, q := range op.Asks {
-			if q.Answer == "" {
-				a.lgAskCard(c, p, v, q)
-			}
 		}
 		a.lgFeed(c, p, v, u)
 		a.lgOrderBox(c, p, v, u)
@@ -826,15 +830,44 @@ func (a *App) lgMemberCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView,
 	})
 }
 
-// lgAskCard is a member's question, answered here with its options or in
-// its chat.
-func (a *App) lgAskCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView, q api.LegionAsk) {
+// lgAsks is what waits for the user, above everything else in the battle
+// and in the briefing: below the members it was found only by scrolling,
+// and the briefing had none (X: @GoodMan_Lee).
+func (a *App) lgAsks(c *ui.Context, p *theme.Palette, v *api.LegionOpView, u *lgOpUI) {
+	for _, q := range v.Op.Asks {
+		if q.Open() {
+			a.lgAskCard(c, p, v, u, q)
+		}
+	}
+	if u.reveal == "asks" { // none is open any more
+		u.reveal = ""
+	}
+}
+
+// lgAskCard is a question for the user: one of its options or their own
+// words. A member that waits in its chat (an approval) is answered there.
+func (a *App) lgAskCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView, u *lgOpUI, q api.LegionAsk) {
 	st := a.lgb()
-	ui.Column(c.Key("ask-"+q.ID)).FillWidth().Gap(8).Padding(10, 12).Radius(9).Border(1, p.Primary.Alpha(.45)).Children(func() {
+	card := ui.Column(c.Key("ask-"+q.ID)).FillWidth().Gap(8).Padding(10, 12).Radius(9).Border(1, p.Primary.Alpha(.45))
+	if u.reveal == "asks" {
+		u.reveal = ""
+		card.ScrollIntoView()
+	}
+	inWords := !q.Auto && (q.Kind == "" || q.Kind == "stall")
+	answer := func(busy, text string) {
+		a.lgOpDo(v, "ans:"+q.ID+":"+busy, "answer", map[string]any{"ask": q.ID, "answer": text}, func() { delete(u.words, q.ID) })
+	}
+	card.Children(func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, lgClock(q.At)).FontSize(11).LineHeight(1.35).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0)
 			ui.Text(c, lgCallsign(q.From)).FontSize(textXs).LineHeight(lhXs).FontWeight(600).TextColor(p.Foreground).Shrink(0)
 			ui.Text(c, i18n.T("legion.ask.title", "asks")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).Shrink(0)
+			if inWords {
+				ui.Spacer(c).Grow(1)
+				if g4Btn(c.Key("ask-close"), p, g4B{v: g4Ghost, sm: true, iconOnly: true, icon: lgIX, iconSize: 11, tip: i18n.T("legion.ask.close", "Already answered in the chat"), spin: st.busy == "ans:"+q.ID+":x", disabled: st.busy != ""}).Clicked() {
+					a.lgOpDo(v, "ans:"+q.ID+":x", "answer", map[string]any{"ask": q.ID, "dismiss": true}, func() { delete(u.words, q.ID) })
+				}
+			}
 		})
 		ui.Text(c, q.Text).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(6).Ellipsis("…")
 		// Options that are sentences go one under another, each as wide as
@@ -845,34 +878,66 @@ func (a *App) lgAskCard(c *ui.Context, p *theme.Palette, v *api.LegionOpView, q 
 			ui.Column(c.Key("ask-rows")).FillWidth().Gap(6).Children(func() {
 				for i, o := range q.Options {
 					if a.lgAskOptionRow(c.Key("ar-"+strconv.Itoa(i)), p, lgAskOption(q, o), i == 0, st.busy == "ans:"+q.ID+":"+o, st.busy != "") {
-						a.lgOpDo(v, "ans:"+q.ID+":"+o, "answer", map[string]any{"ask": q.ID, "answer": o}, nil)
+						answer(o, o)
 					}
 				}
 			})
 		}
 		m := lgOpMember(v, q.From)
-		if long && (m == nil || m.Ref == "") {
-			return
+		chat := q.Auto && m != nil && m.Ref != ""
+		words := u.words[q.ID]
+		if inWords && words == nil && len(q.Options) == 0 {
+			words = new(string)
+			u.words[q.ID] = words
 		}
-		ui.Row(c.Key("ask-opts")).FillWidth().Wrap().GapX(6).GapY(6).AlignItems(ui.Center).Children(func() {
-			for i, o := range q.Options {
-				if long {
-					break
+		other := inWords && words == nil
+		if !long && len(q.Options) > 0 || chat || other {
+			ui.Row(c.Key("ask-opts")).FillWidth().Wrap().GapX(6).GapY(6).AlignItems(ui.Center).Children(func() {
+				for i, o := range q.Options {
+					if long {
+						break
+					}
+					vv := g4Outline
+					if i == 0 {
+						vv = g4Primary
+					}
+					if g4Btn(c.Key("ao-"+strconv.Itoa(i)), p, g4B{v: vv, sm: true, label: lgAskOption(q, o), spin: st.busy == "ans:"+q.ID+":"+o, disabled: st.busy != ""}).Clicked() {
+						answer(o, o)
+					}
 				}
-				vv := g4Outline
-				if i == 0 {
-					vv = g4Primary
+				if chat {
+					vv := g4Primary
+					if len(q.Options) > 0 {
+						vv = g4Ghost
+					}
+					if g4Btn(c.Key("ao-open"), p, g4B{v: vv, sm: true, label: i18n.T("legion.m.open", "Open chat")}).Clicked() {
+						a.lgOpenRef(m.Ref)
+					}
 				}
-				if g4Btn(c.Key("ao-"+strconv.Itoa(i)), p, g4B{v: vv, sm: true, label: lgAskOption(q, o), spin: st.busy == "ans:"+q.ID+":"+o, disabled: st.busy != ""}).Clicked() {
-					a.lgOpDo(v, "ans:"+q.ID+":"+o, "answer", map[string]any{"ask": q.ID, "answer": o}, nil)
+				if other {
+					if g4Btn(c.Key("ao-other"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.ask.other", "Other…"), disabled: st.busy != ""}).Clicked() {
+						u.words[q.ID] = new(string)
+						u.typing = q.ID
+					}
 				}
-			}
-			if m != nil && m.Ref != "" {
-				if g4Btn(c.Key("ao-open"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.m.open", "Open chat")}).Clicked() {
-					a.lgOpenRef(m.Ref)
+			})
+		}
+		if inWords && words != nil {
+			ui.Row(c.Key("ask-own")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+				own := i18n.T("legion.ask.own", "Answer in your own words…")
+				in := g3Input(c.Key("ask-own-in"), p, words, own).Label(own).Grow(1).MinWidth(0)
+				if u.typing == q.ID {
+					u.typing = ""
+					in.Focus()
 				}
-			}
-		})
+				text := strings.TrimSpace(*words)
+				spin := st.busy == "ans:"+q.ID+":own"
+				sent := g4Btn(c.Key("ask-own-send"), p, g4B{v: g4Primary, iconOnly: true, icon: lgISend, iconSize: 13, tip: i18n.T("legion.order.send", "Send"), spin: spin, disabled: text == "" || st.busy != ""}).Clicked()
+				if (in.Submitted() || sent) && text != "" {
+					answer("own", text)
+				}
+			})
+		}
 	})
 }
 
@@ -1527,8 +1592,9 @@ func (a *App) lgPerkDialog(c *ui.Context, p *theme.Palette) {
 // ---- the squad bar and the dock tab ----
 
 // lgSquadBar is the bar over a chat's composer when the chat is in an
-// operation: the squad, the round, each member's state, what waits on
-// you, the money; a click opens the battle beside the chat. It reports
+// operation: the squad, the round, each member's state, the money; a
+// click opens the battle beside the chat. What waits on you has its own
+// button, which leads to where it is answered. It reports
 // whether it showed (the Lead strip then stays away).
 func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float32) bool {
 	if ref == "" {
@@ -1540,12 +1606,6 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 		return false
 	}
 	op := &v.Op
-	asks := 0
-	for _, q := range op.Asks {
-		if q.Answer == "" {
-			asks++
-		}
-	}
 	ui.Row(c.Key("lg-bar-pad")).FillWidth().Gap(6).AlignItems(ui.Center).Padding(0, side, 4.875, side).Children(func() {
 		b := ui.ButtonBase(c.Key("lg-bar")).Grow(1).MinWidth(0).MinHeight(34).AlignItems(ui.Center).Gap(8).Radius(12).
 			Padding(4.875, 9.75).Border(1, p.Border.Alpha(.7)).Label(i18n.T("legion.bar.open", "Open the battle"))
@@ -1589,9 +1649,6 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 					ui.Box(c.Key("d-"+m.Callsign)).Size(6, 6).Radius(3).Background(col).Tooltip(lgCallsign(m.Callsign) + " · " + lgMemberState(m))
 				}
 			})
-			if asks > 0 {
-				ui.Text(c, i18n.T("legion.bar.asks", "{{n}} asking", "n", strconv.Itoa(asks))).FontSize(12.5).FontWeight(500).LineHeight(1.4).TextColor(p.Primary).Shrink(0)
-			}
 			ui.Spacer(c).Grow(1)
 			ui.Text(c, lgMoney(op.Cost)+"/"+strconv.FormatFloat(v.Squad.Orders.Budget, 'f', -1, 64)).FontSize(12).FontFeatures("tnum").LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
 			ui.Icon(c, leadIcChevronR).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.7)).Shrink(0)
@@ -1599,6 +1656,7 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 		if b.Clicked() {
 			a.artOpen(artTabLegion)
 		}
+		a.lgBarWaits(c, p, v, ref)
 		if ref != op.Lead && op.Phase != "briefing" {
 			if g4Btn(c.Key("lg-bar-cmd"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.bar.commander", "Commander") + " " + ux3Label(0), tip: i18n.T("legion.op.open", "Open commander")}).Clicked() {
 				a.lgOpenRef(op.Lead)
@@ -1606,6 +1664,41 @@ func (a *App) lgSquadBar(c *ui.Context, p *theme.Palette, ref string, side float
 		}
 	})
 	return true
+}
+
+// lgBarWaits is the squad bar's button for what waits on the user: a
+// member's own approval opens that member's chat, questions and a plan
+// to confirm open the battle right at them.
+func (a *App) lgBarWaits(c *ui.Context, p *theme.Palette, v *api.LegionOpView, ref string) {
+	op := &v.Op
+	var open []api.LegionAsk
+	for _, q := range op.Asks {
+		if m := lgOpMember(v, q.From); q.Open() && !(q.Auto && m != nil && m.Ref == ref) { // it is on screen already
+			open = append(open, q)
+		}
+	}
+	label, show, chat := "", "", ""
+	switch {
+	case len(open) == 1 && open[0].Auto:
+		if m := lgOpMember(v, open[0].From); m != nil {
+			chat = m.Ref
+		}
+		label, show = i18n.T("legion.bar.member", "{{name}} asks", "name", lgCallsign(open[0].From)), "asks"
+	case len(open) > 0:
+		label, show = i18n.T("legion.bar.asks", "{{n}} asking", "n", strconv.Itoa(len(open))), "asks"
+	case (op.Phase == "briefing" || op.ScoutOnly) && len(op.Rounds) > 0 && !op.Paused:
+		label, show = i18n.T("legion.brief.pending", "To confirm"), "go"
+	default:
+		return
+	}
+	if g4Btn(c.Key("lg-bar-wait"), p, g4B{v: g4Primary, sm: true, label: label}).Clicked() {
+		if chat != "" {
+			a.lgOpenRef(chat)
+			return
+		}
+		a.lgb().opUI(op.ID).reveal = show
+		a.artOpen(artTabLegion)
+	}
 }
 
 // lgDockFrame keeps the dock's Legion tab to chats in an operation.

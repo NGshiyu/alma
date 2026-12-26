@@ -283,8 +283,12 @@ type LegionAsk struct {
 	Answer     string   `json:"answer,omitempty"`
 	AnsweredAt int64    `json:"answeredAt,omitempty"`
 	Auto       bool     `json:"auto,omitempty"`
-	Kind       string   `json:"kind,omitempty"` // budget, rework
+	Kind       string   `json:"kind,omitempty"` // budget, rework, stall
 }
+
+// Open reports a question still waiting for the user. By when it was
+// closed, not by its answer: one that closed itself has none.
+func (q LegionAsk) Open() bool { return q.AnsweredAt == 0 }
 
 type LegionFeedItem struct {
 	At   int64          `json:"at"`

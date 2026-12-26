@@ -253,8 +253,17 @@ func (s *Service) OrdersFor(ref string) string {
 		if op.Paused {
 			where += ", paused"
 		}
+		asked := ""
+		for _, a := range op.Asks {
+			if a.AnsweredAt == nil && inWords(a) && !isStall(a) {
+				asked += "\n- " + a.ID + ": " + cut(a.Text, 200)
+			}
+		}
+		if asked != "" {
+			asked = "\nYour questions still open with the user. If they have answered one in this conversation, close it (`alma legion answered <id> \"<their answer>\"`), or it goes on asking them:" + asked
+		}
 		return "<legion-orders>\nYou command the squad " + x.Name + " (" + where + "). The task, in the user's words; keep to every limit it sets:\n" + cut(op.Task, ordersTask) +
-			"\nStanding orders, for the whole operation:\n" + bullets(standingOrders(x.Orders, almaLed(op.Lead))) +
+			"\nStanding orders, for the whole operation:\n" + bullets(standingOrders(x.Orders, almaLed(op.Lead))) + asked +
 			"\nThe operation is on until `alma legion debrief`: end no turn with work left and nobody at it.\n</legion-orders>"
 	}
 	return ""

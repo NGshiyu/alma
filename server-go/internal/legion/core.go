@@ -939,7 +939,7 @@ func commanderBrief(op *Op, squad *Squad, members []commandUnit, almaLed bool) s
 			"As work lands: `alma legion take <callsign> <folder> --tests 38/38` when an area is changed and its tests pass; `alma legion report <callsign> \"<one line>\" [--dir <folder> --progress 0.5]` for progress worth telling.")
 	}
 	steps = append(steps,
-		"When only the user can decide: `alma legion ask <callsign> \"<question>\" --option \"<a>\" --option \"<b>\"`. The answer comes back to you as a message; keep the rest moving meanwhile.",
+		"When only the user can decide: `alma legion ask <callsign> \"<question>\" --option \"<a>\" --option \"<b>\"`. The answer comes back to you as a message; keep the rest moving meanwhile. If the user answers in this conversation instead, close the question with `alma legion answered <id> \"<their answer>\"`.",
 		"A rework: send it back (`alma lead send <n>`) and record it with `alma legion lesson <callsign> \"<what to do differently>\"`; the lesson goes with that unit into every later operation.")
 	if !op.ScoutOnly {
 		steps = append(steps, "Debrief. When the work is in, `alma legion debrief`. It runs the objectives and prints what failed. Send failures back to their owners, then debrief again. If the task cannot be done, `alma legion debrief --end \"<why>\" --lost` ends it as lost; if the user calls it off, `--end \"<why>\"` alone stops it, neither won nor lost. Then tell the user the result in two or three lines.")

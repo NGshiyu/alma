@@ -71,14 +71,15 @@ Click **Deploy** at the top right and write the task. First comes the **briefing
 
 ![The briefing: the map, a plan in three rounds, and one conflict](/legion/en-briefing.png)
 
-Once the scout has read the code, the commander shows its plan: the rounds, who does what, and roughly how long it takes and what it costs. When two members would change the same file, it is listed as a conflict and you decide who gets it. Click **Go** when you agree. Until then nobody but the scout does anything.
+Once the scout has read the code, the commander shows its plan: the rounds, who does what, and roughly how long it takes and what it costs. When two members would change the same file, it is listed as a conflict and you decide who gets it. Until you click **Go**, nobody but the scout does anything; the squad bar says **To confirm** as long as the plan waits for you.
 
 ### During the battle
 
 ![The battle: rounds, the map, each member's state, and a question waiting for you](/legion/en-battle.png)
 
 - Each area on the map is a folder. A dashed one is being worked on, a filled one is done and its tests pass.
-- Members' questions show up here. Click an answer; there is no need to look for their chat.
+- Questions from the squad come first, above the map. Click an answer or write your own; there is no need to look for a chat. If you already answered in the chat, close the question with **×**.
+- When a member's own agent waits for you, to approve a command for example, the button in the squad bar takes you straight to that chat.
 - Click a member to open its chat, give it an order, swap it, send reinforcement or withdraw it. The field at the bottom writes to the commander.
 - **Pause all** stops everyone. **End** closes the operation.
 - When the cost goes over the budget, the squad stops and asks you. Raise the budget there or in the standing orders and it carries on.

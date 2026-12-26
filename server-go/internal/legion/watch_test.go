@@ -304,3 +304,72 @@ func TestPlanKeepsTheWholePiece(t *testing.T) {
 		t.Fatal(err, p)
 	}
 }
+
+func TestQuestionAnsweredInTheConversation(t *testing.T) {
+	r, opID, _, _ := watchRig(t)
+	ctx := context.Background()
+	out, err := r.svc.Ask(obj("op", opID, "callsign", "me", "text", "Which database?"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := at(out, "ask").(string)
+	if o := r.svc.OrdersFor("alma:T1"); !strings.Contains(o, id+": Which database?") || !strings.Contains(o, "alma legion answered") {
+		t.Fatal("the commander is not told what is still open", o)
+	}
+	told := len(r.told)
+	if _, err := r.svc.Answered(obj("op", opID, "ask", id, "text", "SQLite")); err != nil {
+		t.Fatal(err)
+	}
+	if a := find(at(r.op(opID), "op.asks"), "id", id); at(a, "answer") != "SQLite" || at(a, "answeredAt") == nil {
+		t.Fatal("still open", a)
+	}
+	r.svc.FlushTells(ctx)
+	if len(r.told) != told || strings.Contains(r.svc.OrdersFor("alma:T1"), "still open") {
+		t.Fatal("the commander closed it itself", r.told)
+	}
+	// Too late: a phone that still showed it changes nothing.
+	if _, err := r.svc.Answer(ctx, obj("op", opID, "ask", id, "answer", "Postgres")); err != nil {
+		t.Fatal(err)
+	}
+	if a := find(at(r.op(opID), "op.asks"), "id", id); at(a, "answer") != "SQLite" {
+		t.Fatal("answered twice", a)
+	}
+	if _, err := r.svc.Answered(obj("op", opID, "ask", "nope")); err == nil {
+		t.Fatal("an unknown question")
+	}
+}
+
+func TestQuestionClosedByTheUser(t *testing.T) {
+	r, opID, _, _ := watchRig(t, "budget", 1.0)
+	ctx := context.Background()
+	out, err := r.svc.Ask(obj("op", opID, "callsign", "bravo", "text", "Keep the old API?", "options", []any{"Yes", "No"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := at(out, "ask")
+	if _, err := r.svc.Answer(ctx, obj("op", opID, "ask", id, "dismiss", true)); err != nil {
+		t.Fatal(err)
+	}
+	if a := find(at(r.op(opID), "op.asks"), "id", id); at(a, "answeredAt") == nil {
+		t.Fatal("still open", a)
+	}
+	r.svc.FlushTells(ctx)
+	if !strings.Contains(r.lastTold(), "closed the question \"Keep the old API?\"") {
+		t.Fatal(r.lastTold())
+	}
+	// The budget needs one of its answers, from the user.
+	if _, err := r.svc.Spawn(ctx, obj("op", opID, "callsign", "bravo", "text", "work")); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.costs["herdr:p1"] = 9
+	r.mu.Unlock()
+	r.pass(1)
+	id = at(find(at(r.op(opID), "op.asks"), "kind", "budget"), "id")
+	if _, err := r.svc.Answer(ctx, obj("op", opID, "ask", id, "dismiss", true)); err == nil {
+		t.Fatal("closed the budget question")
+	}
+	if _, err := r.svc.Answered(obj("op", opID, "ask", id, "text", "go on")); err == nil {
+		t.Fatal("the commander answered the budget question")
+	}
+}

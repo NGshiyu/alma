@@ -8241,7 +8241,10 @@
             "title": "asks",
             "raise": "Raise the budget",
             "end": "End here",
-            "onceMore": "Once more"
+            "onceMore": "Once more",
+            "own": "Answer in your own words…",
+            "other": "Other…",
+            "close": "Already answered in the chat"
         },
         "feed": {
             "more": "{{n}} earlier",
@@ -8296,6 +8299,7 @@
             "open": "Open the battle",
             "round": "Round {{n}}/{{of}}",
             "asks": "{{n}} asking",
+            "member": "{{name}} asks",
             "commander": "Commander"
         },
         "dock": {

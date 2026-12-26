@@ -7674,6 +7674,7 @@ The commander, during an operation (this conversation's; --op ID for another):
   take <callsign> [DIR] [--tests 38/38]   an area changed and its tests pass
   report [callsign] "<one line>" [--dir DIR] [--progress 0..1] [--cost USD]   (members may omit callsign in their own session)
   ask <callsign|me> "<question>" [--option "<a>"]…   a question only the user can answer
+  answered <id> "<their answer>"     the user answered it in the conversation: close the question
   lesson <callsign> "<what to do differently>"     a rework; the lesson goes with the unit
   watch                              the operation as it stands (shows each member's resolved @base)
   pause | resume                     hold the squad, or let it go on
@@ -8112,7 +8113,18 @@ Without --squad: the squad of the project this folder is in.`;
             const options = flags('--option');
             const r = opRef();
             const o = await call('POST', '/api/legion/ask', { ...r, callsign, text: textArg(), options });
-            console.log(json ? JSON.stringify(o, null, 2) : 'Asked. The answer comes back to you as a message; keep the rest moving.');
+            console.log(json ? JSON.stringify(o, null, 2) : `Asked (${o.ask}). The answer comes back to you as a message; keep the rest moving. If the user answers in this conversation instead, close it: alma legion answered ${o.ask} "<their answer>"`);
+            return;
+        }
+        if (sub === 'answered') {
+            const ask = rest.shift();
+            if (!ask) {
+                console.error('Usage: alma legion answered <id> "<their answer>"');
+                process.exit(1);
+            }
+            const r = opRef();
+            const v = await call('POST', '/api/legion/answered', { ...r, ask, text: textArg() });
+            console.log(json ? JSON.stringify(v, null, 2) : 'Closed.');
             return;
         }
         if (sub === 'lesson') {

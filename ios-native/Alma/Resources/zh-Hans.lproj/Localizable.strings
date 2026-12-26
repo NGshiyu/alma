@@ -1956,6 +1956,10 @@
 "legion.minutes" = "约 %lld 分钟";
 "legion.open" = "查看战况";
 "legion.openConversation" = "打开对话";
+"legion.toConfirm" = "待确认";
+"legion.ask.own" = "用你自己的话回答…";
+"legion.ask.other" = "其他…";
+"legion.ask.close" = "已在对话里回答过";
 "legion.pause" = "暂停";
 "legion.resume" = "继续";
 "legion.go" = "开战";
