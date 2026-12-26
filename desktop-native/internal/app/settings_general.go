@@ -61,6 +61,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				title: T("settings.toolModel.title", "Tool Model"),
 				desc:  T("settings.generalShort.toolModel", "For titles, memory and other background tasks"),
 				link:  "https://alma.now/docs/settings/general#tool-model",
+				reset: a.modelReset(toolModelPath),
 				below: func() {
 					a.modelSelector(c, p, &s.toolPick, false)
 					s.toolThinkingRow(c, p)
@@ -712,7 +713,7 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 				st.pick(*r.model)
 			}
 		} else if r.useNone {
-			s.set(path, a2NoneValue(st.path)) // a2_modelpick.go
+			a.clearModel(path) // settings_reset.go
 		} else if r.model != nil {
 			s.set(path, r.model.Key())
 		}
@@ -810,11 +811,14 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 						}
 						inner.Children(func() {
 							if r.useNone {
-								ui.Icon(c, siX).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-								l := T("settings.toolModel.useDefault", "Use default")
-								if vision {
-									l = T("settings.visionModel.disable", "None")
+								icon, l := siKbRotateCcw, T("settings.toolModel.useDefault", "Use Default Tool Model")
+								switch {
+								case vision:
+									icon, l = siX, T("settings.visionModel.disable", "None")
+								case st.path == "": // the tool model itself: Alma picks one
+									l = T("settings.toolModel.automatic", "Pick automatically")
 								}
+								ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
 								ui.Text(c, l).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 								return
 							}

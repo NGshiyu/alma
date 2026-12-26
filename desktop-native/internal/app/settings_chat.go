@@ -654,6 +654,7 @@ func (a *App) chatSkillModel(c *ui.Context, p *theme.Palette) {
 	a2Mark(c, p, "settings-chat-skill-model", sRowOf(c.Key("skill-model"), p, sRowSpec{
 		title: T("settings.chat.skillModel.title", "Skill Model"),
 		desc:  T("settings.chat.skillModel.desc", "Picks the skills for each message"),
+		reset: a.modelReset(st.path),
 		below: func() { a.modelSelector(c, p, st, false) },
 	}))
 }

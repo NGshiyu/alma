@@ -1629,6 +1629,7 @@
             "configureProviders": "Configure Providers",
             "autoDetected": "Auto",
             "autoDetectedDesc": "This model was automatically selected based on your configured providers. You can manually select a different model if preferred.",
+            "automatic": "Pick automatically",
             "recommended": "Recommended",
             "notConfigured": "Tool model not configured",
             "notConfiguredDesc": "Configure a tool model for better thread titles and memory management.",

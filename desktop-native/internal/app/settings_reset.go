@@ -157,6 +157,43 @@ func (s *settingsWindow) resetFor(path string) func() {
 	return func() { s.resetPath(path) }
 }
 
+// modelReset is the reset of a row that picks a model (X: @0x0000001b):
+// nil while none is set by hand, else a func that clears it, as the first
+// row of the model's list does.
+func (a *App) modelReset(path string) func() {
+	if a.sw.str(path) == "" {
+		return nil
+	}
+	return func() {
+		a.clearModel(path)
+		if a.sw.win != nil {
+			a.sw.win.Invalidate()
+		}
+	}
+}
+
+// clearModel takes the model set by hand off path. What was in effect as
+// the tool model goes with it: a.toolModel is the server's answer, which
+// still names the cleared model until the settings load that follows the
+// save, and would be shown as the detected one.
+func (a *App) clearModel(path string) {
+	if path == toolModelPath && a.toolModel == a.sw.str(path) {
+		a.toolModel, a.toolModelKnown = "", false
+	}
+	none := a2NoneValue(path)
+	if path == toolModelPath || path == visionModelPath {
+		none = a2NoneValue("") // these two are stored as null
+	}
+	a.sw.set(path, none)
+}
+
+// toolModelPath is Settings → General's Tool Model, the one the others
+// fall back to.
+const toolModelPath = "toolModel.model"
+
+// visionModelPath is the model that reads pictures for models that can't.
+const visionModelPath = "visionModel.model"
+
 // resetPath writes path's default, and applies what the app reflects at
 // once, as the control that sets it does.
 func (a *App) resetPath(path string) {

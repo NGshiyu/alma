@@ -1729,6 +1729,7 @@
             "configureProviders": "プロバイダーを設定",
             "autoDetected": "自動",
             "autoDetectedDesc": "このモデルは、設定済みのプロバイダーに基づいて自動的に選択されました。別のモデルを手動で選択することもできます。",
+            "automatic": "自動で選ぶ",
             "recommended": "推奨",
             "notConfigured": "ツールモデルが設定されていません",
             "notConfiguredDesc": "より良いスレッドタイトルとメモリー管理のためにツールモデルを設定してください。",

@@ -1627,6 +1627,7 @@
             "configureProviders": "配置提供商",
             "autoDetected": "自动",
             "autoDetectedDesc": "此模型根据您已配置的提供商自动选择。您可以手动选择其他模型。",
+            "automatic": "自动选择",
             "recommended": "推荐",
             "notConfigured": "工具模型未配置",
             "notConfiguredDesc": "配置工具模型以获得更好的对话标题和记忆管理。",
