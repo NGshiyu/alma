@@ -127,19 +127,19 @@ func TestCleanRecap(t *testing.T) {
 }
 
 func TestRecapOpening(t *testing.T) {
-	text, asked := RecapOpening(recapChat())
-	if text != "User: fix the flaky login test\n\nAgent: The test raced the session cookie; I added a wait and it passes now." || asked != "fix the flaky login test" {
-		t.Error(text, asked)
+	text := RecapOpening(recapChat())
+	if text != "User: fix the flaky login test\n\nAgent: The test raced the session cookie; I added a wait and it passes now." {
+		t.Error(text)
 	}
-	// A picture alone: the reply says what it was, the next words name the ask.
+	// A picture alone: the reply says what it was.
 	pic := []*herdrtranscript.Item{
 		{ID: "u1", Kind: "user", Images: make([]herdrtranscript.Image, 1)},
 		{ID: "a1", Kind: "assistant", Text: "The page says why the model got worse; I will add that to the routes page."},
 		{ID: "u2", Kind: "user", Text: "继续"},
 		{ID: "u3", Kind: "user", Text: "把路由页的说明也改掉"},
 	}
-	if text, asked := RecapOpening(pic); !strings.Contains(text, "User: (only a picture or a file, no words)\n\nAgent: The page says why") || asked != "把路由页的说明也改掉" {
-		t.Error(text, asked)
+	if text := RecapOpening(pic); !strings.Contains(text, "User: (only a picture or a file, no words)\n\nAgent: The page says why") {
+		t.Error(text)
 	}
 	// Three messages at most; a command with its task is one.
 	many := []*herdrtranscript.Item{
@@ -149,8 +149,8 @@ func TestRecapOpening(t *testing.T) {
 		{ID: "u3", Kind: "user", Text: "do three things"},
 		{ID: "u4", Kind: "user", Text: "do four things"},
 	}
-	if text, asked := RecapOpening(many); text != "User: /loop 30m check the deploy\n\nUser: do two things\n\nUser: do three things" || asked != "/loop 30m check the deploy" {
-		t.Error(text, asked)
+	if text := RecapOpening(many); text != "User: /loop 30m check the deploy\n\nUser: do two things\n\nUser: do three things" {
+		t.Error(text)
 	}
 }
 
@@ -213,17 +213,24 @@ func TestRecapAsk(t *testing.T) {
 	if got := NewRecaps(RecapsOptions{File: file}).Of("s1"); len(got) != 1 || got[0] != list[0] {
 		t.Fatal(got)
 	}
-	// The user's own words when the model leaves it out or makes it up; none when there are none.
-	for raw, want := range map[string]string{"Fixed the login test.": "fix the flaky login test", "Ask: 行乐\nRecap: Fixed the login test.": "fix the flaky login test"} {
+	// Never the user's own message: no line when the model gives none, or
+	// makes it up; the summary from before when there is one.
+	for _, raw := range []string{"Fixed the login test.", "Ask: 行乐\nRecap: Fixed the login test.", "Ask: none\nRecap: Fixed the login test."} {
 		y := NewRecaps(RecapsOptions{Write: func(string) (string, error) { return raw, nil }})
-		if y.Ensure("s", recapChat(), recapLater, 0, "idle", nil); y.Of("s")[0].Ask != want {
-			t.Error(raw, y.Of("s"))
+		y.Ensure("s", recapChat(), recapLater, 0, "idle", nil)
+		if r := y.Of("s")[0]; r.Ask != "" || !r.HasAsk {
+			t.Error(raw, r)
 		}
 	}
-	z := NewRecaps(RecapsOptions{Write: func(string) (string, error) { return "Fixed the login test.", nil }})
-	z.Ensure("s", recapChat(), recapLater, 0, "idle", func() []*herdrtranscript.Item { return nil })
-	if r := z.Of("s")[0]; r.Ask != "" || !r.HasAsk {
-		t.Error(r)
+	raw := "Ask: stop the login test failing at random\nRecap: Fixed."
+	z := NewRecaps(RecapsOptions{Write: func(string) (string, error) { return raw, nil }})
+	z.Ensure("s", recapChat(), recapLater, 0, "idle", nil)
+	raw = "Recap: The signup form works too."
+	z.Ensure("s", append(recapChat(),
+		&herdrtranscript.Item{ID: "u2", Kind: "user", Text: "now the signup form"},
+		&herdrtranscript.Item{ID: "a2", Kind: "assistant", Text: "The signup form works too."}), recapLater, 0, "idle", nil)
+	if got := z.Of("s"); len(got) != 2 || got[1].After != "a2" || got[1].Ask != "stop the login test failing at random" {
+		t.Error(got)
 	}
 }
 

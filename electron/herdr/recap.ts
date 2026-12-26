@@ -23,7 +23,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { HerdrChatItem } from './transcript';
-import { askTitle, grounded, isAlmaNote, isFollowUpAsk, stripUploadPaths } from './turn-title';
+import { grounded, isAlmaNote, stripUploadPaths } from './turn-title';
 
 /** Writes a recap from the conversation's text (RECAP_SYSTEM's two lines), or null when it can't. */
 export type RecapWriter = (conversation: string) => Promise<string | null>;
@@ -191,12 +191,10 @@ function opensWith(it: HerdrChatItem): boolean {
 /**
  * How the session began, from its first items: what the user asked for and
  * the agent's first words back. Those are needed too: a session often opens
- * with a screenshot alone, and only the reply says what was wanted. `asked`
- * is the first message that names something, as the user wrote it.
+ * with a screenshot alone, and only the reply says what was wanted.
  */
-export function recapOpening(head: HerdrChatItem[]): { text: string; asked: string } {
+export function recapOpening(head: HerdrChatItem[]): string {
     const lines: string[] = [];
-    let asked = '';
     let asks = 0;
     let replies = 0;
     let skipping = false;
@@ -205,20 +203,18 @@ export function recapOpening(head: HerdrChatItem[]): { text: string; asked: stri
         if (skipping) continue;
         if (opensWith(it)) {
             if (++asks > OPENING_ASKS) break;
-            const words = askWords(it);
-            lines.push(`User: ${clip(words, 1_500)}`);
-            if (!asked && !isFollowUpAsk(it.text)) asked = words;
+            lines.push(`User: ${clip(askWords(it), 1_500)}`);
         } else if (asks && it.kind === 'assistant' && said(it) && replies < OPENING_REPLIES) {
             replies++;
             lines.push(`Agent: ${clip(it.text!, 600)}`);
         }
     }
-    return { text: clip(lines.join('\n\n'), OPENING_CHARS), asked };
+    return clip(lines.join('\n\n'), OPENING_CHARS);
 }
 
 export const RECAP_SYSTEM = `You write the recap a coding agent shows its user when they come back to an idle session. They may have been away for hours, with other sessions open, and no longer know what this one was for.
 Answer with exactly two lines:
-Ask: what the user originally asked for in this session, taken from how the session began. One short phrase, at most about 20 words (about 40 characters in Chinese or Japanese), that names the concrete problem or thing wanted, the way the user would put it. If they opened with only a picture or a file, say what it turned out to be about, without mentioning the picture. If they have since moved on to different work, add that after a semicolon; the original ask stays first. No progress or results here.
+Ask: what the user originally asked for in this session, taken from how the session began. One short phrase, at most about 20 words (about 40 characters in Chinese or Japanese), that sums up the concrete problem or thing wanted in your own words; never copy their message out. If they opened with only a picture or a file, work out from the replies what it was about and say that, without mentioning the picture; if nothing tells, write none. If they have since moved on to different work, add that after a semicolon; the original ask stays first. No progress or results here.
 Recap: one or two short sentences, at most about 40 words (about 80 characters in Chinese or Japanese), speaking as the agent in the first person: where things stand — what was done or found — then what comes next, or what you are waiting on from the user. Don't repeat the ask.
 Use only what the conversation says; never invent progress, files or results. If the last turn failed or stopped, say so.
 Plain text: no markdown, no lists, no heading, nothing before or after the two lines.
@@ -298,11 +294,12 @@ export class HerdrRecaps {
         const running = this.writing.get(session);
         if (running) return running;
         const list = this.of(session);
-        const plan = planRecap(items, { ...opts, prev: list[list.length - 1] });
+        const prev = list[list.length - 1];
+        const plan = planRecap(items, { ...opts, prev });
         if (!plan.due) return { made: false, reason: plan.reason };
         if (!this.write) return { made: false, reason: 'no_model' };
         const opening = recapOpening(opts.head?.() ?? items);
-        const job = this.run(session, plan.after, plan.conversation, opening).finally(() => this.writing.delete(session));
+        const job = this.run(session, plan.after, plan.conversation, opening, prev?.ask).finally(() => this.writing.delete(session));
         this.writing.set(session, job);
         return job;
     }
@@ -311,9 +308,10 @@ export class HerdrRecaps {
         session: string,
         after: string,
         latest: string,
-        opening: { text: string; asked: string }
+        opening: string,
+        askBefore = ''
     ): Promise<{ made: boolean; reason?: RecapSkip }> {
-        const conversation = opening.text ? `How the session began:\n\n${opening.text}\n\n----\n\nThe latest turns:\n\n${latest}` : latest;
+        const conversation = opening ? `How the session began:\n\n${opening}\n\n----\n\nThe latest turns:\n\n${latest}` : latest;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const late = new Promise<null>(resolve => (timer = setTimeout(() => resolve(null), this.timeoutMs)));
         const got = await Promise.race([this.write!(conversation).then(readRecap), late])
@@ -328,8 +326,9 @@ export class HerdrRecaps {
             text: got.text,
             time: new Date().toISOString(),
             after,
-            // A model that left it out, or wrote one that has nothing to do with the chat: the user's own words.
-            ask: grounded(got.ask, conversation) ?? askTitle(opening.asked) ?? '',
+            // Always the model's summary, never the user's message itself. Left out, or nothing to do
+            // with the chat: the one written before, which still holds, or none.
+            ask: grounded(got.ask, conversation) ?? askBefore,
         };
         const list = [...this.of(session).filter(r => r.after !== after), recap].slice(-PER_SESSION);
         this.bySession.delete(session);

@@ -60,7 +60,7 @@ const (
 // RecapSystem is RECAP_SYSTEM, the tool model's instructions.
 const RecapSystem = `You write the recap a coding agent shows its user when they come back to an idle session. They may have been away for hours, with other sessions open, and no longer know what this one was for.
 Answer with exactly two lines:
-Ask: what the user originally asked for in this session, taken from how the session began. One short phrase, at most about 20 words (about 40 characters in Chinese or Japanese), that names the concrete problem or thing wanted, the way the user would put it. If they opened with only a picture or a file, say what it turned out to be about, without mentioning the picture. If they have since moved on to different work, add that after a semicolon; the original ask stays first. No progress or results here.
+Ask: what the user originally asked for in this session, taken from how the session began. One short phrase, at most about 20 words (about 40 characters in Chinese or Japanese), that sums up the concrete problem or thing wanted in your own words; never copy their message out. If they opened with only a picture or a file, work out from the replies what it was about and say that, without mentioning the picture; if nothing tells, write none. If they have since moved on to different work, add that after a semicolon; the original ask stays first. No progress or results here.
 Recap: one or two short sentences, at most about 40 words (about 80 characters in Chinese or Japanese), speaking as the agent in the first person: where things stand — what was done or found — then what comes next, or what you are waiting on from the user. Don't repeat the ask.
 Use only what the conversation says; never invent progress, files or results. If the last turn failed or stopped, say so.
 Plain text: no markdown, no lists, no heading, nothing before or after the two lines.
@@ -318,9 +318,8 @@ func recapOpensWith(it *herdrtranscript.Item) bool {
 }
 
 // RecapOpening is recapOpening: how the session began, from its first items
-// (what the user asked for and the agent's first words back), and asked, the
-// first message that names something, as the user wrote it.
-func RecapOpening(head []*herdrtranscript.Item) (text, asked string) {
+// (what the user asked for and the agent's first words back).
+func RecapOpening(head []*herdrtranscript.Item) string {
 	var lines []string
 	asks, replies := 0, 0
 	skipping := false
@@ -343,15 +342,12 @@ func RecapOpening(head []*herdrtranscript.Item) (text, asked string) {
 				words = "(only a picture or a file, no words)"
 			}
 			lines = append(lines, "User: "+recapClip(words, 1_500))
-			if asked == "" && !IsFollowUpAsk(it.Text) {
-				asked = words
-			}
 		} else if asks > 0 && it.Kind == "assistant" && recapSaid(it) && replies < recapOpeningTexts {
 			replies++
 			lines = append(lines, "Agent: "+recapClip(it.Text, 600))
 		}
 	}
-	return recapClip(strings.Join(lines, "\n\n"), recapOpeningChars), asked
+	return recapClip(strings.Join(lines, "\n\n"), recapOpeningChars)
 }
 
 var (
@@ -519,7 +515,11 @@ func (x *Recaps) Ensure(session string, items []*herdrtranscript.Item, now, last
 	if head != nil {
 		first = head()
 	}
-	job.res = x.run(session, plan.After, plan.Conversation, first)
+	askBefore := ""
+	if prev != nil {
+		askBefore = prev.Ask
+	}
+	job.res = x.run(session, plan.After, plan.Conversation, askBefore, first)
 	x.mu.Lock()
 	delete(x.writing, session)
 	x.mu.Unlock()
@@ -527,8 +527,8 @@ func (x *Recaps) Ensure(session string, items []*herdrtranscript.Item, now, last
 	return job.res
 }
 
-func (x *Recaps) run(session, after, latest string, head []*herdrtranscript.Item) RecapResult {
-	opening, asked := RecapOpening(head)
+func (x *Recaps) run(session, after, latest, askBefore string, head []*herdrtranscript.Item) RecapResult {
+	opening := RecapOpening(head)
 	conversation := latest
 	if opening != "" {
 		conversation = "How the session began:\n\n" + opening + "\n\n----\n\nThe latest turns:\n\n" + latest
@@ -558,10 +558,11 @@ func (x *Recaps) run(session, after, latest string, head []*herdrtranscript.Item
 	if text == "" {
 		return RecapResult{Reason: "failed"}
 	}
-	// A model that left it out, or wrote one that has nothing to do with the
-	// chat: the user's own words.
+	// Always the model's summary, never the user's message itself. Left out,
+	// or nothing to do with the chat: the one written before, which still
+	// holds, or none.
 	if ask = Grounded(ask, conversation); ask == "" {
-		ask = AskTitle(asked)
+		ask = askBefore
 	}
 	sum := sha1.Sum([]byte(session + "\x00" + after))
 	recap := Recap{
