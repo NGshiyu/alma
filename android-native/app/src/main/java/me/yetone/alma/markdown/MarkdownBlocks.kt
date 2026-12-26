@@ -1016,6 +1016,15 @@ internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Mod
     )
 }
 
+/** [node]'s words when words are all it holds: no link, no site's icon, no
+ *  formula. Null when it needs a text of its own ([MdInlineText]). */
+internal fun wordsOnly(node: Node, code: Color): AnnotatedString? {
+    val needs = InlineNeeds()
+    val s = buildAnnotatedString { inlines(node, Color.Unspecified, code, needs) }
+    if (needs.hosts.isNotEmpty() || needs.math.isNotEmpty() || s.hasLinkAnnotations(0, s.length)) return null
+    return s.untrackedCjk()
+}
+
 /** A link's site, for its favicon: web links only, and not one wrapped
  *  round an image (a badge), which shows its own picture. */
 private fun Link.faviconHost(): String? {

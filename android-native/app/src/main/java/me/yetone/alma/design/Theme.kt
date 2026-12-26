@@ -125,6 +125,7 @@ object Theme {
          * the white thread and on the grey personal page alike.
          */
         val inlineCode: Color @Composable @ReadOnlyComposable get() = inlineCodeP.value
+        fun inlineCode(dark: Boolean): Color = inlineCodeP.resolve(dark)
         private val inlineCodeP = dyn(hex(0x1D1D1F, 0.075f), hex(0xFFFFFF, 0.11f))
     }
 

@@ -52,6 +52,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -70,6 +71,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -425,30 +432,22 @@ internal fun MarkdownTableCard(table: TableBlock) {
         }
         Hairline()
         val rowEdges = remember(rows.size) { IntArray(rows.size) }
+        val words = tableWords(table, rows, cols)?.rows
+        val moved = remember { mutableIntStateOf(0) }
+        val color = LocalContentColor.current
+        val padX = with(LocalDensity.current) { PAD_X.roundToPx() }
+        val padY = with(LocalDensity.current) { PAD_Y.roundToPx() }
+        // Which cell each text of its own is (row * cols + column).
+        val own = remember(words, rows) {
+            buildList { for (r in rows.indices) for (c in 0 until cols) if (rows[r].getOrNull(c) != null && words?.get(r)?.cells?.get(c) == null) add(r * cols + c) }
+        }
         Layout(
             content = {
-                rows.forEachIndexed { r, row ->
-                    for (c in 0 until cols) {
-                        val cell = row.getOrNull(c)
-                        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            if (cell != null) {
-                                val align = when (cell.alignment) {
-                                    TableCell.Alignment.CENTER -> TextAlign.Center
-                                    TableCell.Alignment.RIGHT -> TextAlign.End
-                                    else -> TextAlign.Start
-                                }
-                                MdInlineText(
-                                    cell,
-                                    sysFont(17).copy(
-                                        fontSize = 15.sp,
-                                        lineHeight = 20.sp,
-                                        fontWeight = if (r == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                    ),
-                                    Modifier.fillMaxWidth(),
-                                    align,
-                                )
-                            }
-                        }
+                words?.forEach { RowWordsView(it, color, padY, moved) }
+                for (i in own) {
+                    val cell = rows[i / cols][i % cols]
+                    Box(Modifier.padding(horizontal = PAD_X, vertical = PAD_Y)) {
+                        MdInlineText(cell, tableCellStyle(header = i < cols), Modifier.fillMaxWidth(), cell.textAlign)
                     }
                 }
             },
@@ -465,30 +464,29 @@ internal fun MarkdownTableCard(table: TableBlock) {
             // A BoxWithConstraints read it before, a composition of its own for
             // every table in every row laid out (postmortem/422).
             val minTotalW = constraints.minWidth
-            val minW = 72.dp.roundToPx()
-            val widths = IntArray(cols) { minW }
-            measurables.forEachIndexed { i, m ->
-                val c = i % cols
-                widths[c] = maxOf(widths[c], m.maxIntrinsicWidth(Constraints.Infinity))
+            if (minTotalW > 0) TableWords.room = minTotalW
+            val widths = IntArray(cols) { MIN_COLUMN.roundToPx() }
+            val drawn = words?.size ?: 0
+            words?.forEach { row -> row.cells.forEachIndexed { c, w -> if (w != null) widths[c] = maxOf(widths[c], w.natural + 2 * padX) } }
+            own.forEachIndexed { i, at ->
+                val c = at % cols
+                widths[c] = maxOf(widths[c], measurables[drawn + i].maxIntrinsicWidth(Constraints.Infinity))
             }
-            fitTableColumns(widths, minTotalW, 180.dp.roundToPx())
-            val naturalW = widths.sum()
-            if (naturalW in 1 until minTotalW) {
-                val extra = minTotalW - naturalW
-                val perCol = extra / cols
-                val rem = extra % cols
-                for (c in 0 until cols) {
-                    widths[c] += perCol + if (c < rem) 1 else 0
+            tableColumns(widths, minTotalW, LEAST_WRAPPED.roundToPx())
+            val heights = IntArray(rows.size)
+            val texts = own.mapIndexed { i, at ->
+                measurables[drawn + i].measure(Constraints.fixedWidth(widths[at % cols])).also { heights[at / cols] = maxOf(heights[at / cols], it.height) }
+            }
+            var shifted = false
+            words?.forEachIndexed { r, row ->
+                var x = padX
+                row.cells.forEachIndexed { c, w ->
+                    if (row.start(c, x)) shifted = true
+                    x += widths[c]
+                    if (w != null) heights[r] = maxOf(heights[r], w.fit(widths[c] - 2 * padX) + 2 * padY)
                 }
             }
-            val placeables = measurables.mapIndexed { i, m ->
-                m.measure(Constraints.fixedWidth(widths[i % cols]))
-            }
-            val heights = IntArray(rows.size)
-            placeables.forEachIndexed { i, p ->
-                val r = i / cols
-                heights[r] = maxOf(heights[r], p.height)
-            }
+            if (shifted) moved.intValue = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { moved.intValue } + 1
             val totalW = maxOf(minTotalW, widths.sum())
             val totalH = heights.sum()
             var acc = 0
@@ -496,19 +494,31 @@ internal fun MarkdownTableCard(table: TableBlock) {
                 acc += h
                 rowEdges[r] = acc
             }
+            val backs = List(drawn) { measurables[it].measure(Constraints.fixed(totalW, heights[it])) }
             layout(totalW, totalH) {
-                var y = 0
-                for (r in rows.indices) {
+                backs.forEachIndexed { r, p -> p.placeRelative(0, if (r == 0) 0 else rowEdges[r - 1]) }
+                own.forEachIndexed { i, at ->
                     var x = 0
-                    for (c in 0 until cols) {
-                        placeables[r * cols + c].placeRelative(x, y)
-                        x += widths[c]
-                    }
-                    y += heights[r]
+                    for (c in 0 until at % cols) x += widths[c]
+                    texts[i].placeRelative(x, if (at < cols) 0 else rowEdges[at / cols - 1])
                 }
             }
         }
     }
+}
+
+/** The table's plain cells, or null where each cell has to be a text: words that
+ *  can be selected in place, are marked by a search, or are still coming up. */
+@Composable
+private fun tableWords(table: TableBlock, rows: List<List<TableCell>>, cols: Int): TableWords? {
+    if (LocalMarkdownSelectable.current || LocalTextMarker.current != null || LocalWritingClock.current != null) return null
+    if (LocalLayoutDirection.current != LayoutDirection.Ltr) return null
+    val density = LocalDensity.current
+    val fonts = LocalFontFamilyResolver.current
+    val code = Theme.Surface.inlineCode
+    val words = remember(rows, density, fonts, code) { TableWords.take(table, rows, cols, density, fonts, code) }
+    DisposableEffect(words) { onDispose { TableWords.keep(table, words) } }
+    return words
 }
 
 // MARK: - Fullscreen Host & Viewer
