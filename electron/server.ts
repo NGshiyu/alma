@@ -62,7 +62,7 @@ import express from 'express';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { webWasmHandler } from './web-wasm';
+import { WEB_PACKED, webFileHeaders, webWasmHandler } from './web-wasm';
 import crypto from 'crypto';
 import { autoDeviceName, macDisplayName, mobilePairingKey, setCustomDeviceName, stableDeviceId } from './mobile-identity';
 import imageSize from 'image-size';
@@ -10828,21 +10828,18 @@ Write it in the same language as the user's message (or the agent's reply if the
         // own; everything else is the page and its files.
         const webDir = process.env.ALMA_HEADLESS === '1' ? process.env.ALMA_WEB_DIR : undefined;
         if (webDir && fs.existsSync(path.join(webDir, 'index.html'))) {
-            // The app's WebAssembly (desktop-native, almapack -web-only) is
-            // named by its content and comes gzipped beside it: a third of
-            // the bytes, kept for good.
+            // The app's WebAssembly and fonts (desktop-native, almapack
+            // -web-only) are named by their content and come gzipped: a
+            // third of the bytes, kept for good.
             // Sent from root, like express.static: a web dir under a dot
             // folder (~/.something/web) is not refused as a dotfile, and a
             // failure falls through to the plain file without these headers.
-            this.app.get(/^\/[\w.-]+\.wasm$/, webWasmHandler(webDir));
+            this.app.get(WEB_PACKED, webWasmHandler(webDir));
             this.app.use(
                 express.static(webDir, {
                     index: 'index.html',
                     maxAge: '7d',
-                    // Hashed assets can be cached; the shell must pick up an upgrade.
-                    setHeaders: (res, filePath) => {
-                        if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
-                    },
+                    setHeaders: webFileHeaders,
                 })
             );
             console.log(`[Routes] Web UI served from ${webDir}`);

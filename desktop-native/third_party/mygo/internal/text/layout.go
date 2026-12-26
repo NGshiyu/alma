@@ -681,6 +681,20 @@ func (s *System) Preload() {
 	s.font(Style{})
 }
 
+// forgetFonts lets all the fonts go, with what refers to them. The atlas
+// takes back the room of their glyphs as it makes room; the next frame lays
+// out and draws its text anew.
+func (s *System) forgetFonts(f fontForgetter) {
+	s.gen++
+	s.clearLayouts()
+	clear(s.marks)
+	clear(s.fonts)
+	clear(s.glyphs)
+	clear(s.places)
+	clear(s.runs)
+	f.forgetFonts()
+}
+
 // EndFrame forgets layouts no frame used for a while. The ui package calls
 // it after each frame.
 func (s *System) EndFrame() {
@@ -696,18 +710,8 @@ func (s *System) EndFrame() {
 	}
 	s.frame++
 	if f, ok := s.eng.(fontForgetter); ok && f.fontCount() > maxFonts {
-		// Fonts pile up with sizes, as with animated ones: let them all go,
-		// with what refers to them. The atlas takes back the room of their
-		// glyphs as it makes room; the next frame lays out and draws its
-		// text anew.
-		s.gen++
-		s.clearLayouts()
-		clear(s.marks)
-		clear(s.fonts)
-		clear(s.glyphs)
-		clear(s.places)
-		clear(s.runs)
-		f.forgetFonts()
+		// Fonts pile up with sizes, as with animated ones.
+		s.forgetFonts(f)
 		return
 	}
 	for s.oldest != nil && s.overLayoutBudget(0) {
