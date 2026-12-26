@@ -425,7 +425,9 @@ internal fun MarkdownTableCard(table: TableBlock) {
         }
         Hairline()
         val rowEdges = remember(rows.size) { IntArray(rows.size) }
-        val words = tableWords(table, rows, cols)?.rows
+        val table = tableWords(table, rows, cols)
+        val words = table?.rows
+        val globe = globe(table?.needGlobe == true)
         val moved = remember { mutableIntStateOf(0) }
         val color = LocalContentColor.current
         val padX = with(LocalDensity.current) { PAD_X.roundToPx() }
@@ -436,7 +438,7 @@ internal fun MarkdownTableCard(table: TableBlock) {
         }
         Layout(
             content = {
-                words?.forEach { RowWordsView(it, color, padY, moved) }
+                words?.forEach { RowWordsView(it, color, globe, padY, moved) }
                 for (i in own) {
                     val cell = rows[i / cols][i % cols]
                     Box(Modifier.padding(horizontal = PAD_X, vertical = PAD_Y)) {
@@ -508,9 +510,13 @@ private fun tableWords(table: TableBlock, rows: List<List<TableCell>>, cols: Int
     if (LocalLayoutDirection.current != LayoutDirection.Ltr) return null
     val density = LocalDensity.current
     val fonts = LocalFontFamilyResolver.current
-    val code = Theme.Surface.inlineCode
-    val words = remember(rows, density, fonts, code) { TableWords.take(table, rows, cols, density, fonts, code) }
-    DisposableEffect(words) { onDispose { TableWords.keep(table, words) } }
+    val look = TableWords.Look(Theme.accent, Theme.Surface.inlineCode)
+    val held = remember(rows, density, fonts, look) { arrayOf(TableWords.take(table, rows, cols, density, fonts, look)) }
+    DisposableEffect(held) { onDispose { TableWords.keep(table, held[0]) } }
+    // Only a table that waits for a site's icon hears of the ones that come.
+    val come = if (held[0].waits.isEmpty()) 0 else Favicons.version.intValue
+    val words = remember(held, come) { held[0].arrived(rows).also { held[0] = it } }
+    LoadFavicons(words.waits)
     return words
 }
 

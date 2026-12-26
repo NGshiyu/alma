@@ -126,7 +126,7 @@ object MarkdownAhead {
     }
 
     private fun Look.table(table: TableBlock) =
-        readableEverywhere { TableWords.ahead(table, density, fonts, Theme.Surface.inlineCode(dark)) }
+        readableEverywhere { TableWords.ahead(table, density, fonts, TableWords.Look(Theme.accent(dark), Theme.Surface.inlineCode(dark))) }
 
     private fun Look.measure(text: AnnotatedString, style: TextStyle) {
         if (text.isEmpty() || text.length > 4_000) return

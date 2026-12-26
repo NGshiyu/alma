@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.TextToolbar
@@ -64,6 +65,7 @@ class FullTableTest {
         "wraps" to "| 步骤 | 说明 | 用时 |\n| - | :-: | -: |\n| 更新 | 先把下载好的安装包校验一遍，再替换旧的版本，最后重新启动，整个过程里正在进行的对话都不会断开，也不会丢下没写完的内容 | 12 秒 |\n| 完成 | 好了 | about as long as the one before it, which nobody has ever timed with any care |",
         "marks" to "| **Bold** head | *slanted* | ~~gone~~ |\n| --- | --- | --- |\n| `code` in words | **bold `code`** 😀 | a\\|b |\n| 中文 and English | ⏺ dot | &lt;tag&gt; |",
         "links" to "| Name | Where | Why |\n| --- | ---: | :---: |\n| Docs | [the guide](notes/guide.md) | because |\n| plain | none | a `b` c |",
+        "sites" to "| [Site](https://a.invalid) | Address | Note |\n| --- | :-: | -: |\n| [docs](https://a.invalid/docs) | https://b.invalid | [one](https://a.invalid) and [two](https://b.invalid/2) |\n| [**bold** words](https://none.invalid) 中文 | [更新说明](https://b.invalid/n) | a line that goes on until [its link, which wraps as well](https://a.invalid/long) and then some, further than the widest a column may be |\n| `https://a.invalid/made` | plain | [wide one](https://wide.invalid) |",
         "holes" to "| a | b | c |\n| --- | --- | --- |\n| 1 |\n| | 2 | |\n| x | y | z |",
         "long" to "| Part | Ms |\n| --- | ---: |\n" + (1..60).joinToString("\n") { "| row$it | $it.5 |" },
     )
@@ -81,6 +83,7 @@ class FullTableTest {
     }
 
     private var name by mutableStateOf("sides")
+    private var source by mutableStateOf<String?>(null)
     private var plain by mutableStateOf(true)
     private var dark by mutableStateOf(false)
     private var scale by mutableStateOf(1f)
@@ -99,12 +102,24 @@ class FullTableTest {
 
     @Before fun focus() = rule.waitUntil(5_000) { rule.runOnUiThread { rule.activity.hasWindowFocus() } }
 
+    private val opened = ArrayList<String>()
+    private val uris = object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) { opened += uri } }
+
+    private fun icon(w: Int, h: Int, ink: Int) = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+        for (y in 0 until h) for (x in 0 until w) setPixel(x, y, if (x < w / 4 || y >= h * 3 / 4) ink else android.graphics.Color.rgb(20, 160, 90))
+    }.asImageBitmap()
+
+    @Before fun icons() = rule.runOnUiThread {
+        Favicons.put("a.invalid", icon(64, 64, android.graphics.Color.RED)); Favicons.put("b.invalid", icon(16, 16, android.graphics.Color.BLUE))
+        Favicons.put("wide.invalid", icon(64, 32, android.graphics.Color.MAGENTA)); Favicons.put("none.invalid", null)
+    }
+
     private fun page() {
         rule.setContent {
             val d = LocalDensity.current
-            CompositionLocalProvider(LocalDark provides dark, LocalDensity provides Density(d.density, scale), LocalTextToolbar provides bar) {
+            CompositionLocalProvider(LocalDark provides dark, LocalDensity provides Density(d.density, scale), LocalTextToolbar provides bar, androidx.compose.ui.platform.LocalUriHandler provides uris) {
                 key(round) {
-                    val rows = extractTableRows(table(MdCache.doc(tables.getValue(name)))!!)
+                    val rows = extractTableRows(table(MdCache.doc(source ?: tables.getValue(name)))!!)
                     Box(Modifier.padding(top = 60.dp)) {
                         BoxWithConstraints(Modifier.size(size).testTag("page").background(Theme.Surface.background)) {
                             val room = constraints.maxWidth
@@ -122,12 +137,12 @@ class FullTableTest {
 
     /** Laid out away from the main thread, then the words to pick from, a row a frame. */
     private fun drawn() {
-        rule.waitUntil(5_000) { rule.onAllNodesWithText(first(), substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText(first().text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.mainClock.advanceTimeBy(1_000)
         rule.waitForIdle()
     }
 
-    private fun first() = extractTableRows(table(MdCache.doc(tables.getValue(name)))!!)[0][0].let { wordsOnly(it, androidx.compose.ui.graphics.Color.Unspecified)!!.text }
+    private fun first() = extractTableRows(table(MdCache.doc(source ?: tables.getValue(name)))!!)[0][0].let { inlineWords(it, androidx.compose.ui.graphics.Color.Unspecified, androidx.compose.ui.graphics.Color.Unspecified)!!.text }
 
     private fun shot(asWords: Boolean): Bitmap {
         rule.runOnIdle { plain = asWords; round++ }
@@ -178,6 +193,32 @@ class FullTableTest {
             assertEquals(n, 0, differ(shot(false), turned))
             rule.runOnIdle { plain = true }
         }
+    }
+
+    @Test fun aLinkOpens() {
+        name = "sites"
+        page()
+        // Its words begin where the column does.
+        cell("docs").performTouchInput { down(Offset(24.dp.toPx(), height / 2f)); up() }
+        rule.waitForIdle()
+        assertEquals(listOf("https://a.invalid/docs"), opened)
+        cell("plain").performTouchInput { down(Offset(width / 2f, height / 2f)); up() }
+        rule.waitForIdle()
+        assertEquals(1, opened.size)
+    }
+
+    /** The words don't wait for a site's icon; it is put in when it comes. */
+    @Test fun anIconComesLater() {
+        name = "sites"
+        page()
+        val whole = shot(true)
+        val late = "late${System.nanoTime()}.invalid"
+        rule.runOnIdle { source = tables.getValue("sites").replace("none.invalid", late) }
+        val before = shot(true)
+        rule.runOnIdle { Favicons.put(late, null) }
+        // Laid out again away from the main thread.
+        rule.waitUntil(5_000) { rule.mainClock.advanceTimeBy(100); differ(whole, rule.onNodeWithTag("page").captureToImage().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false)) == 0 }
+        assertTrue(differ(whole, before) > 20)
     }
 
     @Test fun aCopyAcrossCellsHasTabsBetweenThem() {

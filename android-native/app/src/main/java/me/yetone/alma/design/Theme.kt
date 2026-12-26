@@ -39,6 +39,7 @@ fun dyn(light: Color, dark: Color) = Dyn(light, dark)
 object Theme {
     /** Magpie's graphite `--accent`: a soft ink in light, a pale one in dark. */
     val accent: Color @Composable @ReadOnlyComposable get() = Palette.primary
+    fun accent(dark: Boolean): Color = P.primary.resolve(dark)
 
     object Palette {
         val background: Color @Composable @ReadOnlyComposable get() = P.background.value

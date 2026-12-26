@@ -69,25 +69,31 @@ private fun fullCellStyle(header: Boolean) = tableCellStyle(header).copy(lineHei
 
 /** A table's words for the full screen. Made away from the main thread: laid
  *  out in the page, forty rows held its first frame up for five (postmortem/595). */
-internal class FullTable(val rows: List<List<TableCell>>, val cols: Int, private val density: Density, fonts: FontFamily.Resolver, code: Color, plain: Boolean = true) {
+internal class FullTable(val rows: List<List<TableCell>>, val cols: Int, private val density: Density, fonts: FontFamily.Resolver, look: TableWords.Look, plain: Boolean = true) {
     private val measurer = TextMeasurer(fonts, density, LayoutDirection.Ltr, cacheSize = 0)
     private val words: Array<CellWords?> = arrayOfNulls(rows.size * cols)
 
-    /** The cells that are texts of their own (row * cols + column): they hold a link or a formula. */
+    /** The cells that are texts of their own (row * cols + column): they hold a formula. */
     val own: List<Int>
 
     init {
         val texts = ArrayList<Int>()
+        val icon = WebLinks.placeholder(density)
         rows.forEachIndexed { r, row ->
             val style = fullCellStyle(header = r == 0)
             row.forEachIndexed { c, cell ->
                 val at = r * cols + c
-                val said = if (plain) wordsOnly(cell, code) else null
-                if (said == null) texts += at else words[at] = CellWords(said, style, cell.textAlign, measurer).also { it.natural }
+                val said = if (plain) inlineWords(cell, look.accent, look.code) else null
+                if (said == null) texts += at else words[at] = CellWords(said, style, cell.textAlign, measurer, icon).also { it.natural }
             }
         }
         own = texts
     }
+
+    /** Sites whose icon was not there when the words were made. */
+    val waits: Set<String> = words.flatMapTo(HashSet()) { it?.waits.orEmpty() }
+    val late get() = waits.any { Favicons.cached(it) != null }
+    val needGlobe = words.any { it?.icons?.needGlobe == true }
 
     fun plain(at: Int) = words[at] != null
 
@@ -131,13 +137,13 @@ internal class FullTable(val rows: List<List<TableCell>>, val cols: Int, private
             for (c in 0 until cols) h = maxOf(h, heights[r * cols + c])
             tops[r + 1] = tops[r] + h
         }
-        Laid(room, widths, tops, heights, texts, sides, padX, padY, tall)
+        Laid(room, widths, tops, heights, words, texts, sides, padX, padY, tall)
     }
 
     /** Where everything is, once laid out. Never changed after: drawn while the next one is being made. */
     class Laid(
         val room: Int, val widths: IntArray, private val tops: IntArray, private val heights: IntArray,
-        private val texts: Array<TextLayoutResult?>, private val sides: IntArray, private val padX: Int, private val padY: Int, private val own: IntArray?,
+        private val words: Array<CellWords?>, private val texts: Array<TextLayoutResult?>, private val sides: IntArray, private val padX: Int, private val padY: Int, private val own: IntArray?,
     ) {
         private val cols = widths.size
         private val starts = IntArray(cols).also { for (c in 1 until cols) it[c] = it[c - 1] + widths[c - 1] }
@@ -164,9 +170,12 @@ internal class FullTable(val rows: List<List<TableCell>>, val cols: Int, private
             for (c in 1 until cols) drawLine(line.copy(alpha = 0.35f), Offset(starts[c].toFloat(), y.toFloat()), Offset(starts[c].toFloat(), (y + h).toFloat()), 0.5.dp.toPx())
         }
 
-        fun drawWords(scope: DrawScope, r: Int, y: Int, color: Color) = with(scope) {
+        fun drawWords(scope: DrawScope, r: Int, y: Int, color: Color, globe: Globe?) = with(scope) {
             for (at in r * cols until (r + 1) * cols) texts[at]?.let {
-                drawText(it, color, Offset((starts[at % cols] + padX + sides[at]).toFloat(), (top(at, y) + padY).toFloat()))
+                val left = starts[at % cols] + padX + sides[at]
+                val top = top(at, y) + padY
+                drawText(it, color, Offset(left.toFloat(), top.toFloat()))
+                drawIcons(it, words[at]?.icons.orEmpty(), globe, left, top)
             }
         }
     }
@@ -189,14 +198,19 @@ internal fun FullTableGrid(
 ) {
     val density = LocalDensity.current
     val fonts = LocalFontFamilyResolver.current
-    val code = Theme.Surface.inlineCode
-    var full by remember(rows, density, fonts, code, plain) { mutableStateOf<FullTable?>(null) }
-    var kept by remember(rows, density, fonts, code, plain) { mutableStateOf<FullTable.Laid?>(null) }
-    LaunchedEffect(rows, density, fonts, code, plain, room) {
-        if (full != null && (kept?.room == room || full?.own?.isEmpty() == false)) return@LaunchedEffect
+    val look = TableWords.Look(Theme.accent, Theme.Surface.inlineCode)
+    var full by remember(rows, density, fonts, look, plain) { mutableStateOf<FullTable?>(null) }
+    var kept by remember(rows, density, fonts, look, plain) { mutableStateOf<FullTable.Laid?>(null) }
+    // Icons that come while the page is open are put in; it shows the words without them until then.
+    val waits = full?.waits.orEmpty()
+    val come = if (waits.isEmpty()) 0 else Favicons.version.intValue
+    LoadFavicons(waits)
+    LaunchedEffect(rows, density, fonts, look, plain, room, come) {
+        val late = full?.late == true
+        if (full != null && !late && (kept?.room == room || full?.own?.isEmpty() == false)) return@LaunchedEffect
         val (table, laid) = withContext(Dispatchers.Default) {
             readableEverywhere {
-                val t = full ?: FullTable(rows, cols, density, fonts, code, plain)
+                val t = full?.takeIf { !late } ?: FullTable(rows, cols, density, fonts, look, plain)
                 t to if (t.own.isEmpty()) t.lay(room, t.columns(room)) else null
             }
         }
@@ -228,6 +242,7 @@ internal fun FullTableGrid(
     val other = head.copy(alpha = 0.45f)
     val page = Theme.Surface.background
     val color = LocalContentColor.current
+    val globe = globe(table.needGlobe)
     val sticky = Modifier.graphicsLayer { translationY = down.value.toFloat() }
     // The cells that are texts: those of their own, and the ones that can be selected now.
     // The first row stays on the page, so it always can.
@@ -245,15 +260,16 @@ internal fun FullTableGrid(
                 })
                 Spacer(Modifier.drawBehind {
                     val l = laid ?: measured.value ?: return@drawBehind
-                    for (r in near.value) l.drawWords(this, r, l.top(r), color)
+                    for (r in near.value) l.drawWords(this, r, l.top(r), color, globe)
                 })
                 Spacer(sticky.drawBehind { (laid ?: measured.value)?.drawGround(this, 0, 0, head, sep) })
-                Spacer(sticky.drawBehind { (laid ?: measured.value)?.drawWords(this, 0, 0, color) })
+                Spacer(sticky.drawBehind { (laid ?: measured.value)?.drawWords(this, 0, 0, color, globe) })
                 for (at in texts) key(at) {
                     val cell = rows[at / cols][at % cols]
                     Box((if (at < cols) sticky else Modifier).padding(horizontal = WIDE, vertical = HIGH)) {
-                        if (table.plain(at)) Selectable(cell, at / cols == 0, ended(at, cols))
-                        else MdInlineText(cell, fullCellStyle(header = at < cols), Modifier.fillMaxWidth(), cell.textAlign, end = ended(at, cols))
+                        if (table.plain(at)) Selectable(table, cell, at / cols == 0, ended(at, cols))
+                        // With every cell a text of its own (tests compare to that) they are bare: a mark behind a link moves it a pixel.
+                        else MdInlineText(cell, fullCellStyle(header = at < cols), Modifier.fillMaxWidth(), cell.textAlign, end = if (plain) ended(at, cols) else "")
                     }
                 }
             },
@@ -292,11 +308,15 @@ internal fun FullTableGrid(
     }
 }
 
-/** What a finger picks words from: the same text in the same place, unseen under the drawn one. */
+/** What a finger picks words from, and taps a link on: the same text in the
+ *  same place, unseen under the one [table] drew. */
 @Composable
-private fun Selectable(cell: TableCell, header: Boolean, end: String) {
-    val said = remember(cell, end) { (wordsOnly(cell, Color.Transparent) ?: AnnotatedString("")).endedBy(end) }
-    Text(said, Modifier.fillMaxWidth(), color = Color.Transparent, style = fullCellStyle(header), textAlign = cell.textAlign)
+private fun Selectable(table: FullTable, cell: TableCell, header: Boolean, end: String) {
+    val words = remember(table, cell) { inlineWords(cell, Color.Transparent, Color.Transparent) }
+    val said = remember(words, end) { (words?.text ?: AnnotatedString("")).endedBy(end) }
+    val density = LocalDensity.current
+    val icons = remember(words, density) { WebLinks.inlineContent(words?.icons.orEmpty().map { it.item }, density, drawn = false) }
+    Text(said, Modifier.fillMaxWidth(), color = Color.Transparent, style = fullCellStyle(header), textAlign = cell.textAlign, inlineContent = icons)
 }
 
 /** With [mark] after it in the look of its last letter, so the line is as high as without. */
