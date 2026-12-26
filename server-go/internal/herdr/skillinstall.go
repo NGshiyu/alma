@@ -802,7 +802,7 @@ const LegionSkill = "---\n" +
 	"| `alma legion deploy [--squad S] \"<task>\"` | This conversation commands the squad on the task; prints the orders. |\n" +
 	"| `alma legion spawn <callsign> \"<its piece>\"` | Start a member with its own agent, model and computer, linked to the operation. |\n" +
 	"| `alma legion scout --files N --dir DIR …` | Record what the scout read. |\n" +
-	"| `alma legion plan --file -` | File the rounds and conflicts (JSON). |\n" +
+	"| `alma legion plan --file -` | File the rounds and conflicts (JSON). After the go, file a changed plan the same way: started rounds stay, and it needs no second go. |\n" +
 	"| `alma legion round` | Start the next round. |\n" +
 	"| `alma legion go [--plan -]` | One call: file the plan (if given), start the next round and spawn all its members; a plan task's `\"brief\"` is its member's full piece. |\n" +
 	"| `alma legion take <callsign> DIR --tests 38/38` | An area changed and its tests pass. |\n" +
