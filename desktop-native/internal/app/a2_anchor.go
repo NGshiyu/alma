@@ -99,4 +99,5 @@ var a2ChatRadioID = map[string]string{
 	"chat.defaultToolSelection":  "settings-chat-tool-selection",
 	"chat.defaultSkillSelection": "settings-chat-skill-selection",
 	"chat.followUpBehavior":      "settings-chat-follow-up",
+	"chat.agentFollowUpBehavior": "settings-chat-agent-follow-up",
 }

@@ -1919,6 +1919,11 @@
                 "none": "スキルなし",
                 "noneDesc": "デフォルトでスキルを無効化（純粋な会話モード）"
             },
+            "agentFollowUpBehavior": {
+                "title": "エージェントの作業中に Enter",
+                "agent": "エージェントに渡す",
+                "stop": "止めてから送信"
+            },
             "followUpBehavior": {
                 "title": "フォローアップメッセージ",
                 "queue": "キューに追加",

@@ -1958,6 +1958,11 @@
                 "none": "禁用技能",
                 "noneDesc": "默认禁用技能（纯对话模式）"
             },
+            "agentFollowUpBehavior": {
+                "title": "智能体工作时按回车",
+                "agent": "交给智能体",
+                "stop": "先停下再发送"
+            },
             "followUpBehavior": {
                 "title": "跟进消息",
                 "queue": "排队",

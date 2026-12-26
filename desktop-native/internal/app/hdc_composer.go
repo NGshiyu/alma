@@ -355,10 +355,8 @@ func (a *App) hdcPromptBy(ps *hdcPaneSt, message string, interrupt bool, prompt 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		if interrupt {
-			// The Stop button's Esc, and a moment for the turn to end.
-			_ = b.SendKeys(ctx, pane, "esc")
-			if !hdcSleep(ctx, 300*time.Millisecond) {
-				err := ctx.Err()
+			// The Stop button's Esc, and the message once the turn has ended.
+			if err := b.StopForSend(ctx, pane); err != nil {
 				cancel()
 				a.update(func() {
 					if pending != "" {
@@ -868,17 +866,27 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 }
 
-// hdcInterrupts is whether a send stops the working agent first rather
-// than queue behind its turn: Settings → Chat → Follow-up (Steer) picks
-// it for Enter and the button, as in Alma's chats; ⌘Enter does the other.
+// hdcInterrupts is whether a send stops the working agent first. Enter and
+// the button hand the message to the agent, which takes it in as it works
+// (Claude Code and Codex read it at the next step); ⌘Enter stops the turn
+// and then sends. Settings → Chat → Advanced swaps the two. Follow-up
+// messages' Steer picked it before, though it means the other thing in
+// Alma's chats: there the reply goes on with the message, here every Enter
+// threw the turn away (yetone/alma#393).
 func (a *App) hdcInterrupts(cmdEnter, working bool) bool {
-	return working && cmdEnter != a.followUpSteerDefault()
+	return working && cmdEnter != a.hdcStopDefault()
+}
+
+// hdcStopDefault is whether Enter stops a working agent before it sends.
+func (a *App) hdcStopDefault() bool {
+	v, _ := a.settingAt("chat.agentFollowUpBehavior").(string)
+	return v == "stop"
 }
 
 // hdcSendButton: a 28px dark circle with the arrow, a spinner while it
 // sends; faint when there's nothing to send. While the agent works its
-// tooltip tells of ⌘Enter, which stops the turn before sending (with
-// Follow-up set to Steer, Enter and the button already do).
+// tooltip tells of ⌘Enter, which stops the turn before sending (unless
+// Enter and the button already do, hdcStopDefault).
 // An opened composer's names the chord that sends (composer_expand.go).
 func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, working, expanded bool, submit func()) {
 	can := d.canSend()
@@ -886,7 +894,7 @@ func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, workin
 		Label(i18n.T("herdr.composer.send", "Send"))
 	if expanded {
 		b.Tooltip(i18n.T("herdr.composer.send", "Send") + " (" + kbLabel(cmpExpandSendKey("Enter")) + ")")
-	} else if working && !a.followUpSteerDefault() {
+	} else if working && !a.hdcStopDefault() {
 		b.Tooltip(i18n.T("herdr.composer.interruptHint", "{{keys}} stops the agent and sends", "keys", kbLabel("Cmd+Enter")))
 	}
 	// disabled:opacity-100: its own faint look, not Disabled's half

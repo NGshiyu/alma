@@ -287,6 +287,7 @@ var settingsExtra = []struct {
 	{"chat", "settings-chat-new-chat-suggestions", "settings.chat.showNewChatSuggestions", "Show suggested prompts on new chats", "suggested prompts new chat suggestions pills empty hero 推荐 提示词 新对话 おすすめ プロンプト", ""},
 	{"chat", "settings-chat-incognito-default", "settings.chat.incognitoByDefault", "Start new chats in incognito", "incognito private memory new chat default 无痕 隐身 默认 シークレット", ""},
 	{"chat", "settings-chat-open-links", "settings.chat.openLinksInApp", "Open links in the built-in browser", "links browser open", ""},
+	{"chat", "settings-chat-agent-follow-up", "settings.chat.agentFollowUpBehavior.title", "Enter while an agent works", "enter agent working follow-up steer queue interrupt stop send 回车 智能体 打断 停下 发送 排队 エージェント 停止 送信", ""},
 	{"chat", "settings-chat-browser-pip", "settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser", "pip picture browser floating 画中画 悬浮 浏览器 ピクチャーインピクチャー", ""},
 	{"chat", "settings-chat-browser-pip-top", "settings.chat.browserPipAboveApps", "Keep picture-in-picture above other apps", "pip picture browser floating always on top other apps 画中画 置顶 悬浮 最前 前面", ""},
 	{"computer-use", "settings-cu-pip", "settings.computerUse.pipTitle", "Picture-in-picture", "pip picture computer use desktop screen floating 画中画 悬浮 操控电脑 桌面 ピクチャーインピクチャー", "darwin"},

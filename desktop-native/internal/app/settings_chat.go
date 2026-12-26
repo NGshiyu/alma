@@ -44,6 +44,7 @@ func init() {
 		"chat.showNewChatSuggestions":         true,
 		"chat.incognitoByDefault":             false,
 		"chat.followUpBehavior":               "queue",
+		"chat.agentFollowUpBehavior":          "agent",
 		"tools.hashlineEdit":                  false,
 	} {
 		if _, ok := settingsDefaults[k]; !ok {
@@ -104,6 +105,7 @@ var (
 
 // chatAdvancedAnchors are the rows inside Chat's Advanced fold.
 var chatAdvancedAnchors = map[string]bool{
+	"settings-chat-agent-follow-up":  true,
 	"settings-chat-max-turn-minutes": true,
 	"settings-chat-max-turn-cost":    true,
 	"settings-chat-acp-idle-timeout": true,
@@ -258,6 +260,8 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	a.chatLiveTranslateAdvanced(c, p) // lt_settings.go
 	a.chatFallbackModels(c, p)        // settings_fallback.go
+	// Enter in a coding agent's chat while it works (hdcInterrupts).
+	chatSelectRow(c, p, s, "chat.agentFollowUpBehavior", "settings.chat.agentFollowUpBehavior", "agent", "stop")
 	// No Temperature or Max Tokens rows: no turn ever read chat.temperature
 	// or chat.maxTokens (the output cap is worked out per model), so the
 	// two rows changed nothing (Discord: Ian).

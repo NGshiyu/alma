@@ -1960,6 +1960,11 @@
                 "none": "No Skills",
                 "noneDesc": "Disable skills by default (pure conversation mode)"
             },
+            "agentFollowUpBehavior": {
+                "title": "Enter while an agent works",
+                "agent": "Hand it to the agent",
+                "stop": "Stop it, then send"
+            },
             "followUpBehavior": {
                 "title": "Follow-up messages",
                 "queue": "Queue",
