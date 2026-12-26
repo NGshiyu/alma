@@ -113,6 +113,16 @@ func ClearAcpProbeCaches() {
 	commandOnPathMap = map[string]bool{}
 }
 
+// FindCommand is where command is on the PATH agents run under, "" when it
+// isn't there.
+func (h Host) FindCommand(command string) string {
+	_, p := h.AugmentedAcpPath()
+	if c := h.commandCandidatesIn(command, p); len(c) > 0 {
+		return c[0]
+	}
+	return ""
+}
+
 // isAbsPath is path.isAbsolute on the host's OS.
 func (h Host) isAbsPath(p string) bool {
 	if h.win() {
