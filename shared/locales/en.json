@@ -1509,7 +1509,7 @@
                 },
                 "progressArchived": "Archived so far: {{exact}} exact · {{expired}} expired · {{similarity}} near-dup · {{llm}} LLM-merged",
                 "dedupAcrossUserIds": "Dedup across user namespaces",
-                "dedupAcrossUserIdsDesc": "When on, identical memories from different channel bridges (Slack, Discord, etc.) collapse into one. Turn off in shared multi-user setups where each namespace must keep its own copy.",
+                "dedupAcrossUserIdsDesc": "When on, a memory learned from a chat channel (Telegram, Discord, etc.) goes if you already have the same one, and one person's accounts keep a single copy. Different people always keep their own.",
                 "exportSnapshot": "Export memory snapshot",
                 "exporting": "Exporting…",
                 "exportFailed": "Export failed",

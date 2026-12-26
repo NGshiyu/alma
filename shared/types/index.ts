@@ -267,8 +267,8 @@ export interface AppSettings {
             llmMergeLow: number; // Layer 3 lower cosine bound (0-1)
             llmEnabled: boolean; // run Layer 3 LLM merge
             llmBatchSize: number; // max cluster size sent to LLM per call
-            // Cross userId namespaces when collapsing exact-content duplicates.
-            // Default true; turn off in shared multi-user setups.
+            // Collapse exact-content duplicates across userId namespaces: into the
+            // owner's copy, or one person's accounts. Default true.
             dedupAcrossUserIds: boolean;
         };
     };

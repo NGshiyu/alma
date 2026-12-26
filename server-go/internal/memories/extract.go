@@ -147,6 +147,7 @@ type memoryRun struct {
 	botID    string // the bot whose memories these are ("" = Alma's)
 	botDir   string // its memory folder, for people facts
 	scoped   bool   // ThreadBot is set: dedup against this agent's alone
+	guest    bool   // someone else than the owner speaks: the owner's memories stay
 	byWords  bool   // nothing can embed here: search by words, store the text
 	clock    func(time.Time) string
 	loc      *time.Location
@@ -329,6 +330,21 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 	if hasMapping && strings.HasPrefix(chatID.String, "-") {
 		ownerHint = groupChatHint
 	}
+	if run.userID != "" {
+		// Everyone the model hears in these turns, not just the last to
+		// speak. The bridges name the sender in groups only.
+		users, group := []string{run.userID}, ownerHint != ""
+		for i, m := range recent {
+			if m.Role != "user" {
+				continue
+			}
+			group = group || strings.HasPrefix(recentTexts[i], "[From: ")
+			for _, id := range idMarker.FindAllStringSubmatch(recentTexts[i], -1) {
+				users = append(users, memplatform.ForID(memPlatform, id[1])+":"+id[1])
+			}
+		}
+		run.guest = guest(users, ownerIDs(db), group)
+	}
 	// The language: the user's words in these last turns, else in the whole
 	// conversation, else the one most memories are in, so a turn that was
 	// mostly a pasted path or log doesn't add an English memory to a
@@ -508,7 +524,17 @@ func (r *memoryRun) embedVec(ctx context.Context, text string) (*nodebridge.Memo
 // that share its words, and no vector: from there on for the whole run.
 // skipActivity leaves out screen activity's memories.
 func (r *memoryRun) find(ctx context.Context, text string, limit int64, threshold float64, skipActivity bool) (*nodebridge.MemoryEmbedding, []*sleepMemory, error) {
-	opts := searchOpts{limit: limit, threshold: threshold, userIDs: r.linked, botScoped: r.scoped, botID: r.botID, skipActivity: skipActivity}
+	return r.search(ctx, text, searchOpts{limit: limit, threshold: threshold, userIDs: r.linked, botScoped: r.scoped, botID: r.botID, skipActivity: skipActivity})
+}
+
+// deletable is find for what this turn may delete: a guest's own memories,
+// not the owner's beside them.
+func (r *memoryRun) deletable(ctx context.Context, text string, limit int64, threshold float64) ([]*sleepMemory, error) {
+	_, ms, err := r.search(ctx, text, searchOpts{limit: limit, threshold: threshold, userIDs: r.linked, ownOnly: r.guest, botScoped: r.scoped, botID: r.botID})
+	return ms, err
+}
+
+func (r *memoryRun) search(ctx context.Context, text string, opts searchOpts) (*nodebridge.MemoryEmbedding, []*sleepMemory, error) {
 	if !r.byWords {
 		emb, vec, err := r.embedVec(ctx, text)
 		if err == nil {
@@ -593,7 +619,7 @@ var indexSpan = lazyre.New(`\[[\d,` + jsSpace + `]*\]`)
 const jsSpace = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
 
 func (r *memoryRun) deleteOp(ctx context.Context, op memoryOp) error {
-	_, candidates, err := r.find(ctx, jsonx.TrimJS(op.content), 10, 0, false)
+	candidates, err := r.deletable(ctx, jsonx.TrimJS(op.content), 10, 0)
 	if err != nil {
 		return err
 	}
@@ -839,7 +865,7 @@ func (r *memoryRun) cleanupTemporary(ctx context.Context, conversation string) {
 }
 
 func (r *memoryRun) cleanup(ctx context.Context, conversation string) error {
-	_, related, err := r.find(ctx, conversation, 20, 0.3, false)
+	related, err := r.deletable(ctx, conversation, 20, 0.3)
 	if err != nil {
 		return err
 	}

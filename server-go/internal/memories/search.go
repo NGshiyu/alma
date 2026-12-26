@@ -144,6 +144,26 @@ type searchOpts struct {
 	skipActivity bool
 	// onlyActivity keeps to it (activityBeside).
 	onlyActivity bool
+	// ownOnly leaves out the memories of no user too: with userIDs, those a
+	// channel user may change (extract.go's guest).
+	ownOnly bool
+}
+
+// hides is the SQL condition for the memories userIDs and ownOnly leave out,
+// "" when they leave out none.
+func (o searchOpts) hides() (string, []any) {
+	if len(o.userIDs) == 0 {
+		return "", nil
+	}
+	args := make([]any, len(o.userIDs))
+	for i, id := range o.userIDs {
+		args[i] = id
+	}
+	others := `COALESCE("user_id", '') NOT IN (` + strings.Repeat("?, ", len(args)-1) + "?"
+	if o.ownOnly {
+		return others + ")", args
+	}
+	return others + ", '')", args
 }
 
 // memoryBotID is the bot a memory belongs to: metadata.botId, "" for the
@@ -296,10 +316,19 @@ func searchTx(db *sql.DB, tx *sql.Tx, vec []float32, o searchOpts) ([]any, error
 		// Any of the rest may come before them.
 		fetch = math.MaxInt64
 		drop = func(h scored) bool { return !only[h.id] }
-	} else if o.skipActivity {
-		left, err := activityMemoryIDs(tx)
-		if err != nil {
-			return nil, err
+	} else {
+		left := map[string]bool{}
+		if o.skipActivity {
+			if left, err = activityMemoryIDs(tx); err != nil {
+				return nil, err
+			}
+		}
+		// Nor may other people's memories use up the limit, or a busy group
+		// would leave a chat with nothing of its own.
+		if cond, args := o.hides(); cond != "" {
+			if err := memoryIDs(tx, left, cond, args...); err != nil {
+				return nil, err
+			}
 		}
 		if fetch > 0 {
 			fetch += int64(len(left))
@@ -383,7 +412,7 @@ func resultsTx(tx *sql.Tx, hits []scored, o searchOpts, limit int64) ([]any, err
 			}
 		}
 		if len(o.userIDs) > 0 {
-			if u, _ := m.Val("userId").(string); u != "" && !slices.Contains(o.userIDs, u) {
+			if u, _ := m.Val("userId").(string); (u != "" || o.ownOnly) && !slices.Contains(o.userIDs, u) {
 				continue
 			}
 		}

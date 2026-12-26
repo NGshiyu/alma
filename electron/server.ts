@@ -214,7 +214,7 @@ import { MobileRelayOAuthFlow, looksLikeRelayToken, renderRelayCallbackPage } fr
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, ReasoningEffort, ChatMessageMetadata } from './database-schema';
 import { shouldSendVoiceSmart, textToSpeech } from './channels/tts-utils';
 import { channelReasoningEffort } from './channels/channel-effort';
-import { memoryPlatformForId } from './channels/memory-platform';
+import { isMemoryGuest, linkedUserIds, memoryPlatformForId, ownerUserIds } from './channels/memory-platform';
 import * as sherpaTts from './tts/sherpa/engine';
 import { testSpeechInput, transcribeCloud, type SpeechProviderSettings } from './speech';
 import { initSpeechStyleClerk } from './speech/style';
@@ -26428,38 +26428,15 @@ Output ONLY the folder name, nothing else.`,
         }
     }
 
-    // Get memory settings from app settings
-    /**
-     * Resolve all platform:userId aliases for the same person by scanning people profiles.
-     * E.g. if someone.md has telegram_id:12345 and discord_id:67890,
-     * given "telegram:12345" returns ["telegram:12345", "discord:67890"].
-     */
-    private resolveLinkedUserIds(primaryUserId: string): string[] {
+    private telegramOwnerId(): string | number | undefined {
         try {
-            const peopleDir = path.join(os.homedir(), '.config', 'alma', 'people');
-            if (!fs.existsSync(peopleDir)) return [primaryUserId];
-            const files = fs.readdirSync(peopleDir).filter(f => f.endsWith('.md'));
-            for (const file of files) {
-                const content = fs.readFileSync(path.join(peopleDir, file), 'utf-8');
-                // Parse YAML frontmatter
-                const fmMatch = content.match(/^---\n([\s\S]*?)\n---/);
-                if (!fmMatch) continue;
-                const fm = fmMatch[1];
-                const telegramMatch = fm.match(/telegram_id:\s*"?(\d+)"?/);
-                const discordMatch = fm.match(/discord_id:\s*"?(\d+)"?/);
-                const ids: string[] = [];
-                if (telegramMatch) ids.push(`telegram:${telegramMatch[1]}`);
-                if (discordMatch) ids.push(`discord:${discordMatch[1]}`);
-                if (ids.includes(primaryUserId) && ids.length > 1) {
-                    return ids;
-                }
-            }
+            return JSON.parse(databaseService.getSettings()?.settingsData ?? '{}')?.telegram?.ownerId;
         } catch {
-            /* ignore */
+            return undefined;
         }
-        return [primaryUserId];
     }
 
+    // Get memory settings from app settings
     private getMemorySettings(): {
         enabled: boolean;
         autoSummarize: boolean;
@@ -26706,7 +26683,7 @@ English only. Match the storage format. No quotes around output.`,
             }
 
             const queryEmbedding = await memoryService.generateEmbedding(searchQuery, embeddingProvider);
-            const linkedIds = userId ? this.resolveLinkedUserIds(userId) : undefined;
+            const linkedIds = userId ? linkedUserIds(userId) : undefined;
             const relevantMemories = await memoryService.searchMemories(queryEmbedding, {
                 limit: memorySettings.maxRetrievedMemories,
                 threshold: memorySettings.similarityThreshold,
@@ -27415,16 +27392,18 @@ Do NOT include any explanation, just output the title directly.${
         // Format: "platform:userId" (e.g. "telegram:12345") to avoid cross-platform ID collisions
         let memoryUserId: string | undefined;
         let memoryPlatform: string | undefined;
+        let memoryChatId = '';
         // Get platform + userId from channel mapping
         try {
             const sqlite = databaseService.getSqlite();
             if (sqlite) {
                 // An attached (/continue) chat follows a desktop thread: its memories stay the app's.
                 const row = sqlite
-                    .prepare('SELECT platform, external_user_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 AND COALESCE(attached, 0) = 0 LIMIT 1')
-                    .get(threadId) as { platform: string; external_user_id: string } | undefined;
+                    .prepare('SELECT platform, external_user_id, external_chat_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1 AND COALESCE(attached, 0) = 0 LIMIT 1')
+                    .get(threadId) as { platform: string; external_user_id: string; external_chat_id: string } | undefined;
                 if (row) {
                     memoryPlatform = row.platform;
+                    memoryChatId = row.external_chat_id;
                     memoryUserId = `${row.platform}:${row.external_user_id}`;
                 }
             }
@@ -27440,8 +27419,20 @@ Do NOT include any explanation, just output the title directly.${
                 memoryUserId = `${memoryPlatformForId(memoryPlatform, idMatch[1])}:${idMatch[1]}`;
             }
         }
-        const memoryLinkedIds = memoryUserId ? this.resolveLinkedUserIds(memoryUserId) : undefined;
+        const memoryLinkedIds = memoryUserId ? linkedUserIds(memoryUserId) : undefined;
+        // Whether someone else than the owner speaks in these turns: the owner's memories are not theirs to delete.
+        let memoryGuest = false;
         if (memoryUserId) {
+            const said = messages
+                .slice(-4)
+                .filter(m => m.role === 'user')
+                .map(m => this.extractTextFromUIMessage(m));
+            const users = said.flatMap(t => [...t.matchAll(/\[id:(\d+)\]/g)].map(m => `${memoryPlatformForId(memoryPlatform, m[1])}:${m[1]}`));
+            memoryGuest = isMemoryGuest(
+                [memoryUserId, ...users],
+                ownerUserIds(this.telegramOwnerId()),
+                memoryChatId.startsWith('-') || said.some(t => t.startsWith('[From: '))
+            );
             console.log(
                 `[Memory] Using userId namespace: ${memoryUserId}${memoryLinkedIds && memoryLinkedIds.length > 1 ? ` (linked: ${memoryLinkedIds.join(', ')})` : ''}`
             );
@@ -27570,6 +27561,7 @@ Do NOT include any explanation, just output the title directly.${
                         limit: 10,
                         threshold: 0, // Get top candidates regardless of score
                         userIds: memoryLinkedIds,
+                        ownOnly: memoryGuest,
                     });
 
                     if (candidates.length === 0) {
@@ -27706,7 +27698,7 @@ Be precise - only select memories that truly match what the user wants to delete
             }
 
             // Cleanup outdated temporary memories based on conversation context
-            await this.cleanupTemporaryMemories(conversationText, aiModel, embeddingProvider, deletedMemories, memoryLinkedIds);
+            await this.cleanupTemporaryMemories(conversationText, aiModel, embeddingProvider, deletedMemories, memoryLinkedIds, memoryGuest);
         } catch (error) {
             console.error('[Memory] Error summarizing and storing memories:', error);
         }
@@ -27722,7 +27714,8 @@ Be precise - only select memories that truly match what the user wants to delete
         aiModel: LanguageModel,
         embeddingProvider: EmbeddingProvider,
         deletedMemories: Array<{ id: string; content: string }>,
-        memoryLinkedIds?: string[]
+        memoryLinkedIds?: string[],
+        memoryGuest = false
     ): Promise<void> {
         try {
             // Generate embedding for the conversation to find related temporary memories
@@ -27733,6 +27726,7 @@ Be precise - only select memories that truly match what the user wants to delete
                 limit: 20,
                 threshold: 0.3, // Lower threshold to catch potentially related memories
                 userIds: memoryLinkedIds,
+                ownOnly: memoryGuest,
             });
 
             // Filter to only temporary memories

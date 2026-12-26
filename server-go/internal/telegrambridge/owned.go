@@ -13,6 +13,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/memplatform"
 )
 
 // G39: the Telegram bot in Go. With EnvBot set (server/telegram.go puts it
@@ -457,7 +458,7 @@ func (b *Bot) addressed(ctx context.Context, msg any, isGroup bool) {
 		if jsTruthy(get(from, "is_bot")) {
 			botTag = " [BOT]"
 		}
-		text = "[From: " + sn + tag + " [id:" + strconv.FormatInt(userID, 10) + "] [msg:" + jsonx.ToString(get(msg, "message_id")) + "]" + botTag + "] " + text
+		text = "[From: " + memplatform.SenderName(sn) + tag + " [id:" + strconv.FormatInt(userID, 10) + "] [msg:" + jsonx.ToString(get(msg, "message_id")) + "]" + botTag + "] " + text
 	}
 	if cmdText := jsonx.TrimJS(raw); strings.HasPrefix(cmdText, "/") {
 		command, args := cmdText[1:], ""

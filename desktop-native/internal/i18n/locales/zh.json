@@ -1507,7 +1507,7 @@
                 },
                 "progressArchived": "已归档：{{exact}} 完全重复 · {{expired}} 过期 · {{similarity}} 近似 · {{llm}} LLM 合并",
                 "dedupAcrossUserIds": "跨用户命名空间去重",
-                "dedupAcrossUserIdsDesc": "启用时，来自不同 channel bridge（Slack、Discord 等）的完全相同的记忆会合并为一条。多用户共享场景中需要保留各 namespace 各自的副本时关闭此项。",
+                "dedupAcrossUserIdsDesc": "启用时，从聊天渠道（Telegram、Discord 等）记下的内容，如果你已经有一条完全相同的记忆，就不再重复保留；同一个人的多个账号也只留一条。不同的人始终各留各的。",
                 "exportSnapshot": "导出记忆快照",
                 "exporting": "正在导出…",
                 "exportFailed": "导出失败",

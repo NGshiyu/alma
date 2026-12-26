@@ -1609,7 +1609,7 @@
                 },
                 "progressArchived": "アーカイブ済み: {{exact}} 完全 · {{expired}} 期限切れ · {{similarity}} 近似 · {{llm}} LLM",
                 "dedupAcrossUserIds": "ユーザーネームスペース横断の重複削除",
-                "dedupAcrossUserIdsDesc": "オンの場合、異なるチャンネルブリッジ（Slack、Discord など）からの同一メモリは 1 件に統合されます。各ネームスペースで独立したコピーが必要な共有マルチユーザー環境ではオフにしてください。",
+                "dedupAcrossUserIdsDesc": "オンの場合、チャンネル（Telegram、Discord など）で覚えた内容は、あなたに同じメモリがすでにあれば重複して残しません。同じ人の複数アカウントも 1 件だけ残します。別々の人のメモリはそれぞれ残ります。",
                 "exportSnapshot": "メモリスナップショットをエクスポート",
                 "exporting": "エクスポート中…",
                 "exportFailed": "エクスポート失敗",

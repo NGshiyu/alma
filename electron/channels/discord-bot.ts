@@ -11,6 +11,7 @@ import * as fs from 'fs';
 import { networkFetch, getProxyUndiciDispatcher } from '../network';
 import { wireDiscordClient } from './discord-wire';
 import { BoundedSeenSet } from './inbound-dedupe';
+import { senderTagName } from './memory-platform';
 import { splitDiscordMessage } from './discord-chunks';
 import { getOpenAIApiKey } from './tts-utils';
 
@@ -642,7 +643,7 @@ export class DiscordBot {
                 const botTag = msg.author.bot ? ' [BOT]' : '';
                 const userIdTag = ` [id:${userId}]`;
                 const msgIdTag = ` [msg:${msg.id}]`;
-                processedText = `[From: ${senderName}${senderTag}${userIdTag}${msgIdTag}${botTag}] ${processedText}`;
+                processedText = `[From: ${senderTagName(senderName)}${senderTag}${userIdTag}${msgIdTag}${botTag}] ${processedText}`;
             } else {
                 processedText = `[msg:${msg.id}] ${processedText}`;
             }
@@ -754,7 +755,7 @@ export class DiscordBot {
                                 const m = b.msg;
                                 const tag = m.author.username ? ` (@${m.author.username})` : '';
                                 const botTag = m.author.bot ? ' [BOT]' : '';
-                                return `[From: ${b.senderName}${tag} [id:${m.author.id}] [msg:${m.id}]${botTag}] ${b.text}`;
+                                return `[From: ${senderTagName(b.senderName)}${tag} [id:${m.author.id}] [msg:${m.id}]${botTag}] ${b.text}`;
                             })
                             .join('\n');
 

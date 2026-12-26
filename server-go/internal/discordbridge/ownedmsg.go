@@ -22,6 +22,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/memplatform"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/speechcfg"
 	"github.com/yetone/alma/server-go/internal/toolgen"
@@ -620,7 +621,7 @@ func (b *Bot) intakeRest(m, author *jsonx.Object, channelID string, isGuild bool
 			if isBot {
 				botTag = " [BOT]"
 			}
-			processed = "[From: " + sender + tag + " [id:" + userID + "] [msg:" + msgID + "]" + botTag + "] " + processed
+			processed = "[From: " + memplatform.SenderName(sender) + tag + " [id:" + userID + "] [msg:" + msgID + "]" + botTag + "] " + processed
 		} else {
 			processed = "[msg:" + msgID + "] " + processed
 		}
@@ -727,7 +728,7 @@ func (b *Bot) detect(channelID string) {
 		if get(a, "bot") == true {
 			botTag = " [BOT]"
 		}
-		lines[i] = "[From: " + p.senderName + tag + " [id:" + str(get(a, "id")) + "] [msg:" + str(p.msg.Val("id")) + "]" + botTag + "] " + p.text
+		lines[i] = "[From: " + memplatform.SenderName(p.senderName) + tag + " [id:" + str(get(a, "id")) + "] [msg:" + str(p.msg.Val("id")) + "]" + botTag + "] " + p.text
 	}
 	author, _ := jsonx.AsObject(last.msg.Val("author"))
 	avatar := ""

@@ -183,9 +183,8 @@ func orZero(v any) float64 {
 	return jsonx.ToNumber(v)
 }
 
-// rankScore is survivorRank / pickSurvivorScore (namespaced adds the
-// userId bonus).
-func rankScore(m *sleepMemory, namespaced bool) (float64, error) {
+// rankScore is survivorRank.
+func rankScore(m *sleepMemory) (float64, error) {
 	meta, err := metaObject(m.metadata)
 	if err != nil {
 		return 0, err
@@ -193,9 +192,6 @@ func rankScore(m *sleepMemory, namespaced bool) (float64, error) {
 	score := 0.0
 	if meta.Val("durability") == "permanent" {
 		score = 1_000_000
-	}
-	if namespaced && m.userID != "" {
-		score += 100_000
 	}
 	importance := orZero(meta.Val("importance")) * 1000
 	access := math.Min(orZero(meta.Val("accessCount")), 10_000)
@@ -205,10 +201,10 @@ func rankScore(m *sleepMemory, namespaced bool) (float64, error) {
 
 // sortByRank sorts a copy of ms by rank, highest first, as Array#sort
 // with (a, b) => rank(b) - rank(a) does (stable; NaN compares equal).
-func sortByRank(ms []*sleepMemory, namespaced bool) ([]*sleepMemory, error) {
+func sortByRank(ms []*sleepMemory) ([]*sleepMemory, error) {
 	ranks := make(map[*sleepMemory]float64, len(ms))
 	for _, m := range ms {
-		r, err := rankScore(m, namespaced)
+		r, err := rankScore(m)
 		if err != nil {
 			return nil, err
 		}

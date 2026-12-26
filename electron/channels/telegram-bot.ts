@@ -8,6 +8,7 @@
 
 import * as fs from 'fs';
 import { BoundedSeenSet } from './inbound-dedupe';
+import { senderTagName } from './memory-platform';
 import * as path from 'path';
 import * as os from 'os';
 // go-bridge(telegram, B19): Bot API requests go through the Go server when it sends them.
@@ -1613,7 +1614,7 @@ export class TelegramBot {
             const botTag = msg.from.is_bot ? ' [BOT]' : '';
             const userIdTag = ` [id:${userId}]`;
             const msgIdTag = ` [msg:${msg.message_id}]`;
-            text = `[From: ${senderName}${senderTag}${userIdTag}${msgIdTag}${botTag}] ${text}`;
+            text = `[From: ${senderTagName(senderName)}${senderTag}${userIdTag}${msgIdTag}${botTag}] ${text}`;
         }
 
         // Check for commands
@@ -2802,7 +2803,7 @@ export class TelegramBot {
 
             // Build consistent sender prefix for group messages
             const senderTag = username ? ` (@${username})` : '';
-            const senderPrefix = `[From: ${latest.senderName}${senderTag} [id:${userId}] [msg:${messageId}]]`;
+            const senderPrefix = `[From: ${senderTagName(latest.senderName)}${senderTag} [id:${userId}] [msg:${messageId}]]`;
 
             // go-bridge(tg group media): Go downloads the reply photo (and a photo, video or document) and hands the turn on —
             // the voice and text branches too (go-bridge(tg detected text)); false keeps it here.
@@ -3032,7 +3033,7 @@ export class TelegramBot {
             const logFile = pathMod.default.join(logDir, `${chatId}_${date}.log`);
             const msgTag = messageId ? ` [msg:${messageId}]` : '';
             const userTag = !isBot && userId ? ` (@${username || 'unknown'}) [id:${userId}]` : '';
-            const line = `[${time}]${msgTag} ${isBot ? '[Alma]' : `[${from}${userTag}]`}: ${text.replace(/\n/g, ' ')}\n`;
+            const line = `[${time}]${msgTag} ${isBot ? '[Alma]' : `[${senderTagName(from)}${userTag}]`}: ${text.replace(/\n/g, ' ')}\n`;
             fsMod.appendFileSync(logFile, line, 'utf-8');
         } catch {
             // ignore
@@ -3673,7 +3674,7 @@ neutral|5|普通闲聊`,
                     const tag = info.username ? `@${info.username}` : '';
                     const bot = info.isBot ? ' 🤖' : '';
                     const uid = info.userId ? ` [id:${info.userId}]` : '';
-                    return tag ? `${name} (${tag}${uid}${bot})` : `${name}${uid}${bot}`;
+                    return `${senderTagName(name)}${tag ? ` (${tag}${uid}${bot})` : `${uid}${bot}`}`;
                 });
                 const lastActiveStr = new Date(meta.lastActive).toISOString().replace('T', ' ').substring(0, 19);
                 lines.push(`### ${meta.title}`);

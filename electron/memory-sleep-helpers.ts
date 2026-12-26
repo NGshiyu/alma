@@ -95,8 +95,8 @@ export function normalizeMemoryContent(s: string): string {
 
 // Score a memory's worth-keeping. Higher is better. Used to pick the
 // survivor of an exact-duplicate group and the representative of a
-// near-duplicate cluster. Ordering: permanent > namespaced > importance >
-// access > recency.
+// near-duplicate cluster. Ordering: permanent > importance > access >
+// recency.
 export function survivorRank(m: Memory): number {
     const meta = m.metadata as MemoryMetadata;
     const permanentBonus = meta.durability === 'permanent' ? 1_000_000 : 0;
