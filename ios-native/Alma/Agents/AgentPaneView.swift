@@ -4790,7 +4790,7 @@ struct AgentComposer: View, Equatable {
                                        }) { images in
                         for image in images.prefix(6) { Task { await attach(image) } }
                     }
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordsOrigin.rect = $0 }
+                        .sendFlightOrigin(wordsOrigin)
                         .padding(.leading, 12)
                         .padding(.trailing, 12 + agentOptimizeTrailingWidth)
                         .padding(.vertical, 7)
@@ -5553,7 +5553,7 @@ struct AgentComposer: View, Equatable {
         // The words leave the field and fly to their bubble (SendFlight),
         // when the bubble draws them as the field did.
         if shows, quoted.isEmpty, attached.isEmpty, Self.flies(message) {
-            chat?.flight.start(text: message, from: wordsOrigin.rect)
+            chat?.flight.start(text: message, from: wordsOrigin)
         }
         // Words an input method still marks (Doubao's voice input, pinyin)
         // are settled first: cleared while marked, the keyboard committed

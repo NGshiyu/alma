@@ -38,7 +38,8 @@ struct DevDesignSurface: View {
             // ALMA_DEV_DESIGN_LONG=N: N earlier exchanges before it, so the
             // lazy stack and its history page are in play.
             let long = Int(env["ALMA_DEV_DESIGN_LONG"] ?? "") ?? 0
-            let rows = Self.filler(long) + Self.messages(generating: generating) + (cite ? Self.citeTurn : []) + (fold ? Self.foldTurn : []) + (land ? Self.landTurn : [])
+            // ALMA_DEV_DESIGN_NEW=1: nothing said yet.
+            let rows = env["ALMA_DEV_DESIGN_NEW"] != nil ? [] : Self.filler(long) + Self.messages(generating: generating) + (cite ? Self.citeTurn : []) + (fold ? Self.foldTurn : []) + (land ? Self.landTurn : [])
             m.devSeed(thread: ChatThread(Self.thread)!, messages: rows.compactMap(ChatMessage.init), generating: generating)
             for q in (ProcessInfo.processInfo.environment["ALMA_DEV_QUEUED"] ?? "").split(separator: "|") {
                 m.enqueue(text: String(q), files: [])
