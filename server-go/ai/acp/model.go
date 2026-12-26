@@ -1,9 +1,7 @@
 package acp
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -476,7 +474,11 @@ func (m *Model) dispatch(notification *jsjson.Object) {
 	}
 	m.debug.append(notification)
 	if err := m.stream.handle(em, notification); err != nil {
-		logf("Error handling notification %s %v", jsjson.MarshalString(notification), err)
+		kind := ""
+		if update, _ := mustGet(notification, "update").(*jsjson.Object); update != nil {
+			kind = update.GetString("sessionUpdate")
+		}
+		logf("Error handling session update %.80q: %v", kind, err)
 	}
 }
 
@@ -574,7 +576,7 @@ func (m *Model) connectClient(ctx context.Context) error {
 	methodID := offeredAuthMethod(methods, m.settings.AuthMethodID)
 	if len(methods) > 0 {
 		if methodID == "" {
-			logf("[acp-ai-provider] Warning: No authMethodId specified in config, skipping authentication step. If this is not desired, please set one of the authMethodId in the ACPProviderSettings. %s", prettyJSON(methods))
+			logf("[acp-ai-provider] Warning: No authMethodId specified in config, skipping authentication step. If this is not desired, please set one of the authMethodId in the ACPProviderSettings. %s", strings.Join(authMethodIDs(methods), ", "))
 			return nil
 		}
 		if _, err := conn.Authenticate(ctx, jsjson.Obj("methodId", methodID)); err != nil {
@@ -618,16 +620,16 @@ func offeredAuthMethod(methods []any, want string) string {
 	return ""
 }
 
-func prettyJSON(v any) string {
-	b, err := jsjson.Marshal(v)
-	if err != nil {
-		return ""
+// authMethodIDs is what the log says of them: the rest is the agent's own
+// text.
+func authMethodIDs(methods []any) []string {
+	ids := make([]string, 0, len(methods))
+	for _, v := range methods {
+		if o, _ := v.(*jsjson.Object); o != nil {
+			ids = append(ids, o.GetString("id"))
+		}
 	}
-	var out bytes.Buffer
-	if json.Indent(&out, b, "", "  ") != nil {
-		return string(b)
-	}
-	return out.String()
+	return ids
 }
 
 // inspectNames prints a string list as console.log does: [ 'a', 'b' ].
