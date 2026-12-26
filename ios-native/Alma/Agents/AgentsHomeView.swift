@@ -797,7 +797,7 @@ struct AgentsHomeView: View {
             }
         }
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
-        .pageSheet(isPresented: $gamesShown) { BubbleWrapSheet() }
+        .pageSheet(isPresented: $gamesShown, size: .tall) { BubbleWrapSheet() }
         .computerCover(item: $desktop) { desktop in
             ComputerSheet(live: desktop, link: nil) { self.desktop = nil }
         }

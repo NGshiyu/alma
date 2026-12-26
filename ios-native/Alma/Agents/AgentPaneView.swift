@@ -1633,13 +1633,13 @@ private struct AgentChatView: View {
             guard !Task.isCancelled, !turnWorking, !HerdrChatItem.busy(model.items) else { return }
             await model.makeRecap(backend)
         }
-        .sheet(item: $goalSheet) { request in
+        .apartSheet(item: $goalSheet, size: .half) { request in
             GoalSheet(agents: agents, pane: pane, draft: request.draft) { command in
                 goalCommand = ComposerCommand(text: command)
                 agents.ongoingChanged(pane: pane.id)
             }
         }
-        .sheet(isPresented: $scheduleShown) {
+        .apartSheet(isPresented: $scheduleShown, size: .half) {
             AgentScheduledSendSheet(agents: agents, pane: pane, current: pane.scheduledSend)
         }
         #if DEBUG
@@ -1797,8 +1797,8 @@ private struct AgentChatView: View {
                 .animation(Lead.enter, value: pane.scheduledSend)
                 .onChange(of: subagents.isEmpty) { _, empty in if empty { subagentsShown = false } }
                 .onChange(of: showsWorking) { _, now in if !now { bubblesOpened = false } }
-                .pageSheet(item: $openSubagent) { AgentSubagentSheet(paneID: pane.id, tool: $0) }
-                .pageSheet(isPresented: Binding { bubbles != nil } set: { if !$0 { bubbles = nil } }) {
+                .pageSheet(item: $openSubagent, size: .half) { AgentSubagentSheet(paneID: pane.id, tool: $0) }
+                .pageSheet(isPresented: Binding { bubbles != nil } set: { if !$0 { bubbles = nil } }, size: .tall) {
                     BubbleWrapSheet(agentName: pane.agentName, status: pane.agentStatus, working: showsWorking,
                                     needsYou: asking && answered == nil,
                                     activity: statusLine?.text ?? activity, start: bubbles ?? .now)
@@ -3922,12 +3922,13 @@ private struct AgentPromptBanner: View {
         .sensoryFeedback(trigger: prompt?.question) { _, new in new == nil ? nil : .warning }
         // Coming in with its question already read, it never changes from nil.
         .onAppear { if prompt != nil { Haptics.notify(.warning) } }
-        .sheet(isPresented: $showScreen) {
+        .apartSheet(isPresented: $showScreen, size: .half) {
             NavigationStack {
                 ScrollView(.vertical) {
                     TerminalText(raw: screen).padding()
                 }
                 .defaultScrollAnchor(.bottom)
+                .clearOnGlass()
                 .navigationTitle("Screen")
                 .navigationBarTitleDisplayMode(.inline)
             }
@@ -4872,7 +4873,7 @@ struct AgentComposer: View, Equatable {
         .animation(Motion.snappy, value: error)
         .animation(Motion.snappy, value: notice)
         .photosPicker(isPresented: $choosingPhotos, selection: $picks, maxSelectionCount: 6, matching: .any(of: [.images, .videos]))
-        .sheet(isPresented: $scheduling) {
+        .apartSheet(isPresented: $scheduling, size: .half) {
             AgentScheduledSendSheet(agents: agents, pane: pane, current: pane.scheduledSend,
                                     draft: text.trimmingCharacters(in: .whitespacesAndNewlines)) {
                 text = ""

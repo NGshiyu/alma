@@ -101,6 +101,8 @@ struct AgentSubagentSheet: View {
     @Environment(\.herdrComputer) private var computer
     @Environment(\.dismiss) private var dismiss
     @State private var model: AgentSubagentModel
+    /// Its own: the chat's would come up behind this sheet.
+    @State private var lightbox = Lightbox()
 
     init(paneID: String, tool: HerdrToolCall) {
         self.paneID = paneID
@@ -113,6 +115,7 @@ struct AgentSubagentSheet: View {
     var body: some View {
         NavigationStack {
             content
+                .clearOnGlass()
                 .navigationTitle(model.agentType ?? tool.string("subagent_type") ?? String(localized: "Subagent"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -122,6 +125,10 @@ struct AgentSubagentSheet: View {
                 }
         }
         .presentationDetents([.medium, .large])
+        .environment(lightbox)
+        .fullScreenCover(item: $lightbox.item) { item in
+            ImageLightboxView(item: item, dismiss: { lightbox.item = nil })
+        }
         .task {
             guard let backend = app.backend(on: computer) else { return }
             await model.run(backend)
