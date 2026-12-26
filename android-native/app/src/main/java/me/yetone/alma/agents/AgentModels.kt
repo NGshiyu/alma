@@ -873,6 +873,9 @@ data class HerdrChatItem(
     val summary: String? = null,
     /** When the agent wrote it, if the transcript says. */
     val time: java.time.Instant? = null,
+    /** `notice`: "input" for a slash command the person ran, "output" for
+     *  what it printed. */
+    val command: String? = null,
 ) {
     /** `Recap`: Claude Code's summary of where an idle session stands.
      *  `Teammate`: a message an agent-teams teammate sent to this (lead) session. */
@@ -916,6 +919,7 @@ data class HerdrChatItem(
                 from = j["from"]?.string,
                 summary = j["summary"]?.string,
                 time = j["time"]?.string?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() },
+                command = j["command"]?.string,
             )
         }
     }

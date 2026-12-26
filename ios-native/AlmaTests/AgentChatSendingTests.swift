@@ -177,6 +177,26 @@ final class AgentChatSendingTests: XCTestCase {
         XCTAssertEqual(AgentChatModel.unmatched(sends, in: both, after: [:]).map(\.id), [])
     }
 
+    /// A slash command is a notice in the transcript, and a plugin's skill
+    /// typed by its own name is recorded under its full one: the sent
+    /// bubble stayed beside it for the length of the hold.
+    func testARecordedCommandStandsForTheOneSent() {
+        func row(_ text: String, _ command: String = "input") -> HerdrChatItem {
+            HerdrChatItem(.object(["id": .string("n1"), "kind": .string("notice"), "text": .string(text), "command": .string(command)]))!
+        }
+        let left = { (sent: String, item: HerdrChatItem) in
+            AgentChatModel.unmatched([self.user("sending-1", sent)], in: [item], after: [:]).count
+        }
+        XCTAssertEqual(left("/hello Ann", row("/demo:hello Ann")), 0)
+        XCTAssertEqual(left("/demo:hello  Ann", row("/demo:hello Ann")), 0)
+        XCTAssertEqual(left("/compact", row("/compact")), 0)
+        XCTAssertEqual(left("/hello Ann", row("/demo:hello Bob")), 1)
+        XCTAssertEqual(left("/other:hello Ann", row("/demo:hello Ann")), 1)
+        XCTAssertEqual(left("/hello a:b", row("/greet a:b")), 1)
+        XCTAssertEqual(left("/compact", row("/compact", "output")), 1)
+        XCTAssertEqual(left("hello Ann", row("/demo:hello Ann")), 1)
+    }
+
     func testAPaneThatNeverHasATranscriptLetsTheMessageGo() async {
         let backend = NewChatBackend(code: "unsupported_agent")
         let model = AgentChatModel(paneID: "p1")

@@ -1031,11 +1031,23 @@ type LocalCommandEcho struct {
 	Output string
 }
 
-// CommandCount is commandCount.
+// CommandCount is commandCount. A plugin's skill may be typed by its own name
+// alone, and Claude Code records it with its plugin's before it: "/hello" is
+// the "/demo:hello" of the transcript (X: @JingDi21).
 func CommandCount(items []ChatItem, queued []QueuedMessage, name string) int {
 	sent := func(text string) bool {
-		t := strings.ToLower(strings.TrimSpace(text))
-		return t == "/"+name || strings.HasPrefix(t, "/"+name+" ") || strings.HasPrefix(t, "/"+name+"\n")
+		words := strings.Fields(text)
+		if len(words) == 0 {
+			return false
+		}
+		word, slash := strings.CutPrefix(strings.ToLower(words[0]), "/")
+		if !slash {
+			return false
+		}
+		if word != name && !strings.Contains(name, ":") {
+			word = word[strings.LastIndexByte(word, ':')+1:]
+		}
+		return word == name
 	}
 	n := 0
 	for _, it := range items {

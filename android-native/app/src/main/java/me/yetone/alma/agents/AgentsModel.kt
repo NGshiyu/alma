@@ -3057,6 +3057,13 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         }
     }
 
+    /** A slash command's row is here. Only the bubble of that command goes:
+     *  one typed on the computer says nothing of a message on its way. */
+    private fun ran(item: HerdrChatItem) {
+        val i = sending.indexOfFirst { herdrStandsFor(item, it.text) }
+        if (i >= 0) sending = sending.filterIndexed { j, _ -> j != i }
+    }
+
     private fun replace(all: List<HerdrChatItem>) {
         val seen = HashSet<String>()
         val list = all.filter { seen.add(it.id) }
@@ -3079,7 +3086,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         } else {
             index[item.id] = list.size
             list.add(item)
-            if (item.kind == HerdrChatItem.Kind.User) arrived(item.text)
+            if (item.kind == HerdrChatItem.Kind.User) arrived(item.text) else if (item.command == "input") ran(item)
         }
     }
 }
@@ -3146,12 +3153,27 @@ internal fun herdrUnmatchedSends(sending: List<HerdrChatItem>, list: List<HerdrC
     val used = HashSet<Int>()
     return sending.filter { s ->
         val anchor = after[s.id]?.let { a -> list.indexOfFirst { it.id == a } } ?: -1
-        val key = herdrSendKey(s.text)
-        val hit = (anchor + 1 until list.size).firstOrNull { i ->
-            i !in used && list[i].kind == HerdrChatItem.Kind.User && herdrSendKey(list[i].text) == key
-        }
+        val hit = (anchor + 1 until list.size).firstOrNull { i -> i !in used && herdrStandsFor(list[i], s.text) }
         if (hit == null) true else { used.add(hit); false }
     }
+}
+
+/** Whether [item] is the transcript's own row of what the phone sent: a user
+ *  message of the same words, or the slash command it was. A command is a
+ *  notice there, so nothing took its sent bubble away and it showed twice
+ *  until the hold ended; and a plugin's skill typed by its own name alone is
+ *  recorded with its plugin's before it: "/hello" is "/demo:hello"
+ *  (X: @JingDi21). As iOS's AgentChatModel.stands. */
+internal fun herdrStandsFor(item: HerdrChatItem, sent: String?): Boolean {
+    if (item.kind != HerdrChatItem.Kind.User && item.command != "input") return false
+    val has = herdrSendKey(item.text)
+    val said = herdrSendKey(sent)
+    if (item.kind == HerdrChatItem.Kind.User) return has == said
+    if (item.kind != HerdrChatItem.Kind.Notice || !said.startsWith("/")) return false
+    if (has == said) return true
+    val word = has.substringBefore(' ')
+    if (!word.startsWith("/") || ':' !in word) return false
+    return "/" + has.substringAfter(':') == said
 }
 
 /** A data: URL's picture (the workspace logos), null when it isn't one. */

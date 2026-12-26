@@ -32,6 +32,24 @@ class HerdrUnmatchedSendsTest {
         assertEquals(emptyList<String>(), herdrUnmatchedSends(listOf(s1), page, mapOf("sending-1" to "gone")).map { it.id })
     }
 
+    /** A slash command is a notice in the transcript, and a plugin's skill
+     *  typed by its own name is recorded under its full one: the sent bubble
+     *  stayed beside it for the length of the hold. */
+    @Test fun aRecordedCommandStandsForTheOneSent() {
+        fun row(text: String, command: String = "input") = HerdrChatItem(
+            id = "n1", kind = HerdrChatItem.Kind.Notice, text = text, images = emptyList(), tool = null, queued = false, command = command,
+        )
+        fun left(sent: String, item: HerdrChatItem) = herdrUnmatchedSends(listOf(user("sending-1", sent)), listOf(item), emptyMap()).size
+        assertEquals(0, left("/hello Ann", row("/demo:hello Ann")))
+        assertEquals(0, left("/demo:hello  Ann", row("/demo:hello Ann")))
+        assertEquals(0, left("/compact", row("/compact")))
+        assertEquals(1, left("/hello Ann", row("/demo:hello Bob")))
+        assertEquals(1, left("/other:hello Ann", row("/demo:hello Ann")))
+        assertEquals(1, left("/hello a:b", row("/greet a:b")))
+        assertEquals(1, left("/compact", row("/compact", "output")))
+        assertEquals(1, left("hello Ann", row("/demo:hello Ann")))
+    }
+
     @Test fun eachUserMessageStandsForOneSend() {
         val sends = listOf(user("sending-1", "go on"), user("sending-2", "go  on"))
         val one = listOf(user("u1", "go on"))

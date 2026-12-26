@@ -3259,6 +3259,28 @@ final class AgentChatModel {
         return s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
+    /// Whether [item] is the transcript's own row of what the phone sent: a
+    /// user message of the same words, or the slash command it was. A
+    /// command is a notice there, so nothing took its sent bubble away and
+    /// it showed twice until the hold ended; and a plugin's skill typed by
+    /// its own name alone is recorded with its plugin's before it: "/hello"
+    /// is "/demo:hello" (X: @JingDi21).
+    static func stands(_ item: HerdrChatItem, for sent: String) -> Bool {
+        let has = normalized(item.text ?? ""), sent = normalized(sent)
+        if item.kind == .user { return has == sent }
+        guard item.kind == .notice, item.command == "input", sent.hasPrefix("/") else { return false }
+        if has == sent { return true }
+        guard let colon = has.firstIndex(of: ":"), has.hasPrefix("/"),
+              !has[..<colon].contains(" ") else { return false }
+        return "/" + has[has.index(after: colon)...] == sent
+    }
+
+    /// A slash command's row is here. Only the bubble of that command goes:
+    /// one typed on the computer says nothing of a message on its way.
+    private func ran(_ item: HerdrChatItem) {
+        if let i = sending.firstIndex(where: { Self.stands(item, for: $0.text ?? "") }) { sending.remove(at: i) }
+    }
+
     private func replace(with list: [HerdrChatItem]) {
         var seen = Set<String>()
         let list = list.filter { seen.insert($0.id).inserted }
@@ -3284,9 +3306,8 @@ final class AgentChatModel {
         return sending.filter { s in
             var from = 0
             if let anchor = after[s.id], let i = list.firstIndex(where: { $0.id == anchor }) { from = i + 1 }
-            let key = normalized(s.text ?? "")
             guard from < list.count,
-                  let hit = list[from...].indices.first(where: { !used.contains($0) && list[$0].kind == .user && normalized(list[$0].text ?? "") == key })
+                  let hit = list[from...].indices.first(where: { !used.contains($0) && stands(list[$0], for: s.text ?? "") })
             else { return true }
             used.insert(hit)
             return false
@@ -3299,7 +3320,7 @@ final class AgentChatModel {
         } else {
             index[item.id] = items.count
             items.append(item)
-            if item.kind == .user { arrived(item.text) }
+            if item.kind == .user { arrived(item.text) } else if item.command == "input" { ran(item) }
         }
     }
 }
