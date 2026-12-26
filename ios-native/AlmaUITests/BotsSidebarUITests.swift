@@ -16,9 +16,9 @@ final class BotsSidebarUITests: XCTestCase {
         add(a)
     }
 
-    private func launch(layout: String = "recents", almaFace: Bool = false) -> XCUIApplication {
+    private func launch(layout: String = "recents", almaFace: Bool = false, bots: String = "1") -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_BOTS": "1",
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "threads", "ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_THREADS_BOTS": bots,
                                  "ALMA_DEV_THREADS_LAYOUT": layout, "ALMA_DEV_THREADS_PERSONAL": almaFace ? "1" : "0",
                                  // The computer, by a name nobody else on the page has.
                                  "ALMA_DEV_SWITCHER_TITLE": "Mac mini"]
@@ -46,6 +46,40 @@ final class BotsSidebarUITests: XCTestCase {
         for title in ["Landing page hero copy", "Why is Friday's TestFlight build missing"] {
             XCTAssertFalse(isTheListOf(app, title), "\(title) is in the chat list too")
         }
+    }
+
+    /// The bots used most go to the front: arranged from a bot's menu by
+    /// dragging, and put back from the same page (X: @ycyc0421).
+    func testArrangesTheBots() {
+        let app = launch(bots: "4")
+        let writer = face(app, "Writer"), designer = face(app, "Designer")
+        XCTAssertTrue(designer.waitForExistence(timeout: 30), "no Designer")
+        XCTAssertLessThan(designer.frame.midX, writer.frame.midX)
+        designer.press(forDuration: 1.2)
+        let arrange = app.buttons["Arrange Bots"]
+        XCTAssertTrue(arrange.waitForExistence(timeout: 5), "no Arrange Bots in the bot's menu")
+        shot("ios-bots-order-menu")
+        arrange.tap()
+        XCTAssertTrue(app.navigationBars["Arrange Bots"].waitForExistence(timeout: 5), "no page to arrange them on")
+        let restore = app.buttons["Restore Default Order"]
+        XCTAssertFalse(restore.isEnabled, "nothing to restore yet")
+        func grip(_ name: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Reorder' AND label CONTAINS %@", name)).firstMatch
+        }
+        XCTAssertTrue(grip("Writer").waitForExistence(timeout: 5), "nothing to drag Writer by")
+        grip("Writer").press(forDuration: 0.6, thenDragTo: grip("Designer"))
+        XCTAssertLessThan(grip("Writer").frame.midY, grip("Designer").frame.midY, "Writer didn't go up")
+        XCTAssertTrue(restore.isEnabled, "no way back to the default order")
+        shot("ios-bots-order")
+        app.buttons["Done"].tap()
+        gone(restore, "Done left the page up")
+        XCTAssertLessThan(writer.frame.midX, designer.frame.midX, "the faces aren't in the order given")
+        shot("ios-bots-order-faces")
+        designer.press(forDuration: 1.2)
+        arrange.tap()
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        restore.tap()
+        XCTAssertFalse(restore.isEnabled)
     }
 
     func testFacesOverTheList() {

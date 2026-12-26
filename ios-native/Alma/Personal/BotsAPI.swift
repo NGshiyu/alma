@@ -361,7 +361,7 @@ func botGroupRoomTitle(_ names: [String]) -> String {
 extension AlmaAPI {
     /// nil when the Mac's Alma predates multi-bot support (404).
     /// `raw` is the bots as the Mac sent them, for the phone's copy.
-    func botsOverview() async throws -> (bots: [BotProfile], templates: [BotTemplate], proposals: [BotProposal], raw: JSONValue)? {
+    func botsOverview() async throws -> (bots: [BotProfile], templates: [BotTemplate], proposals: [BotProposal], arranged: Bool?, raw: JSONValue)? {
         let r = try await backend.get("/api/bots?all=1")
         if r.status == 404 { return nil }
         let j = try check(r).json
@@ -375,7 +375,7 @@ extension AlmaAPI {
                 templates = (tr.json?["templates"]?.array ?? []).compactMap(BotTemplate.init)
             }
         }
-        return (bots, templates, proposals, .array(list))
+        return (bots, templates, proposals, j?["arranged"]?.bool, .array(list))
     }
 
     /// An answer without the list it was asked for is no empty list.
@@ -415,6 +415,12 @@ extension AlmaAPI {
         let j = try check(await backend.put("/api/bots/\(id)", json: body)).json
         guard let bot = j.flatMap(BotProfile.init) else { throw APIError(status: 500, message: "Bad bot payload") }
         return bot
+    }
+
+    /// The order a person gave the bots, the main one aside; empty puts
+    /// back the order they were made in.
+    func orderBots(_ ids: [String]) async throws {
+        _ = try check(await backend.put("/api/bots/order", json: ["ids": .array(ids.map { .string($0) })]))
     }
 
     func deleteBot(_ id: String) async throws {

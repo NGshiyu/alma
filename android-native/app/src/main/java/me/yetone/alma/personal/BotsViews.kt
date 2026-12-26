@@ -42,6 +42,8 @@ import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.L10n
+import me.yetone.alma.threads.BotsOrderView
+import me.yetone.alma.threads.canOrderBots
 
 // MARK: - Helpers
 
@@ -937,6 +939,7 @@ private fun BotsDirectoryRoot(
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<BotProfile?>(null) }
+    var ordering by remember { mutableStateOf(false) }
 
     LaunchedEffect(app.api) {
         app.bots.refresh(app.api)
@@ -1164,11 +1167,15 @@ private fun BotsDirectoryRoot(
                 }
             },
             trailing = {
-                if (onDismiss != null) NavTextButton("Done") { onDismiss() }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (app.canOrderBots) NavCircleButton("arrow.up.arrow.down", "Arrange Bots") { ordering = true }
+                    if (onDismiss != null) NavTextButton("Done") { onDismiss() }
+                }
             },
         )
     }
 
+    if (ordering) BotsOrderView(app) { ordering = false }
     pendingDelete?.let { bot ->
         BotDeleteConfirmation(bot, onDelete = { deleteBot(bot) }, onDismiss = { pendingDelete = null })
     }

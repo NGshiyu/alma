@@ -494,6 +494,8 @@
 "Restart & Continue" = "重启并继续";
 "Restarted · %@" = "已重启 · %@";
 "Restore Computer Order" = "恢复电脑上的顺序";
+"Arrange Bots" = "排列机器人";
+"Restore Default Order" = "恢复默认顺序";
 "Result" = "结果";
 "Resume" = "继续";
 "Resuming…" = "正在继续…";

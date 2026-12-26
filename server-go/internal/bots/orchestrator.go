@@ -244,6 +244,13 @@ func (o *Orchestrator) emitRoomChanged(ctx context.Context, threadID string) {
 	}
 }
 
+// emitBotsChanged tells clients to reread the list of bots.
+func (o *Orchestrator) emitBotsChanged(ctx context.Context) {
+	if h := o.getHost(); h != nil {
+		h.Broadcast(ctx, "bot_state_changed", map[string]any{})
+	}
+}
+
 // SpeakingBotID returns the currently speaking bot ID for threadID ("" if none).
 func (o *Orchestrator) SpeakingBotID(threadID string) string {
 	o.mu.Lock()

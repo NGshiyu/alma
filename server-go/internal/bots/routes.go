@@ -195,9 +195,17 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 				list[i].Groups = []BotGroupMembership{}
 			}
 		}
+		arranged, err := bots.Arranged(r.Context())
+		if err != nil {
+			return writeErr(w, r, err)
+		}
 		httpx.JSON(w, r, http.StatusOK, map[string]any{
 			"bots":      list,
 			"proposals": bots.ListProposals(true),
+			// Whether the bots are in an order the person gave them. A
+			// client that finds no such field talks to an Alma that can't
+			// keep one.
+			"arranged": arranged,
 		})
 		return nil
 	})
@@ -309,6 +317,23 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 			return writeErr(w, r, berr(404, "Bot not found"))
 		}
 		httpx.JSON(w, r, http.StatusOK, botDetailPayload(bots, r.Context(), bot))
+		return nil
+	})
+
+	// The order the bots are listed in, for every client of this computer.
+	reg.Handle("PUT", "/api/bots/order", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
+		m := parseMap(body)
+		if err := deps.requireUserAction(r, m); err != nil {
+			return writeErr(w, r, err)
+		}
+		if _, ok := m["ids"].([]any); !ok {
+			return writeErr(w, r, berr(400, "ids must be a list of bot ids"))
+		}
+		if err := bots.OrderBots(r.Context(), strSliceField(m, "ids")); err != nil {
+			return writeErr(w, r, err)
+		}
+		o.emitBotsChanged(r.Context())
+		httpx.JSON(w, r, http.StatusOK, map[string]any{"success": true})
 		return nil
 	})
 

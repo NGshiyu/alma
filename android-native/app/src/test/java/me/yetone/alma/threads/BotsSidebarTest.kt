@@ -52,4 +52,24 @@ class BotsSidebarTest {
         assertEquals(listOf("bot-alma", "bot-quiet", "bot-designer", "bot-new", "room-r1", "room-r2"),
             BotsSidebar.faces(bots, rooms, emptyMap()).map { it.key })
     }
+
+    /** Put in order by a person, the bots stand still whoever speaks; the
+     *  rooms after them go by who spoke last. */
+    @Test fun arrangedBotsStandAsPut() {
+        val at = java.time.Instant.ofEpochSecond(1_800_000_000)
+        val bots = listOf(bot("quiet", dm = "t-q"), bot("alma", main = true), bot("designer", dm = "t-d"))
+        val rooms = listOf(room("r1", "designer"), room("r2", "designer"))
+        assertEquals(listOf("bot-alma", "bot-quiet", "bot-designer", "room-r2", "room-r1"),
+            BotsSidebar.faces(bots, rooms, mapOf("t-d" to at, "r2" to at), arranged = true).map { it.key })
+    }
+
+    /** The bots named change places among themselves; one switched off, or
+     *  made since, stays where it is. */
+    @Test fun anOrderMovesOnlyWhomItNames() {
+        val bots = listOf(bot("alma", main = true), bot("a"), bot("off", enabled = false), bot("b"), bot("c"))
+        fun order(vararg ids: String) = BotsSidebar.inOrder(bots, ids.toList()).map { it.id }
+        assertEquals(listOf("alma", "c", "off", "a", "b"), order("c", "a", "b"))
+        assertEquals(listOf("alma", "b", "off", "a", "c"), order("b", "a", "b", "gone"))
+        assertEquals(bots.map { it.id }, order())
+    }
 }

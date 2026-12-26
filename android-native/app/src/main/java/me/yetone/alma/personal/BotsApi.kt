@@ -397,6 +397,9 @@ data class BotsOverviewPayload(
     val proposals: List<BotProposal>,
     /** The bots as the computer sent them, for the phone's copy. */
     val raw: JsonValue = JsonValue.Arr(emptyList()),
+    /** Whether the bots stand in an order a person gave them. Null from a
+     *  computer that can't be given one. */
+    val arranged: Boolean? = null,
 )
 
 data class RoomsPayload(val rooms: List<BotRoom>, val raw: JsonValue)
@@ -433,7 +436,7 @@ suspend fun AlmaApi.botsOverview(): BotsOverviewPayload? {
             templates = tr.json?.get("templates")?.array.orEmpty().mapNotNull { BotTemplate.from(it) }
         }
     }
-    return BotsOverviewPayload(bots, templates, proposals, JsonValue.Arr(list))
+    return BotsOverviewPayload(bots, templates, proposals, JsonValue.Arr(list), j["arranged"]?.bool)
 }
 
 /** An answer without the list it was asked for is no empty list. */
@@ -464,6 +467,12 @@ suspend fun AlmaApi.updateBot(id: String, body: JsonValue): BotProfile {
 
 suspend fun AlmaApi.deleteBot(id: String) {
     check(backend.delete("/api/bots/${encodeSeg(id)}"))
+}
+
+/** The order the bots stand in, for the computer and every phone; an empty
+ *  one goes back to the computer's own. */
+suspend fun AlmaApi.orderBots(ids: List<String>) {
+    check(backend.put("/api/bots/order", JsonValue.of("ids" to ids)))
 }
 
 suspend fun AlmaApi.updateBotSoul(id: String, content: String) {

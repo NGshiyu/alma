@@ -170,6 +170,7 @@ fun ThreadsView(app: AppModel) {
         Defaults.set(SIDEBAR_PUT_AWAY, away)
     }
     var reordering by remember { mutableStateOf(false) }
+    var orderingBots by remember { mutableStateOf(false) }
     var creatingProject by remember { mutableStateOf(false) }
     /** The project whose More Folders sheet is open. */
     var foldersOf by remember { mutableStateOf<String?>(null) }
@@ -218,6 +219,7 @@ fun ThreadsView(app: AppModel) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
             "settings", "features", "addmac", "appicon", "voiceinput", "termfont", "scheme", "connlog" -> app.settingsOpen = true
             "projectorder" -> reordering = true
+            "botorder" -> orderingBots = true
             "newproject" -> creatingProject = true
             // ALMA_DEV_PROJECT_FOLDERS=<project id>: its More Folders sheet, for a headless run.
             "projectfolders" -> foldersOf = DevFlags.env("ALMA_DEV_PROJECT_FOLDERS") ?: "*"
@@ -699,6 +701,7 @@ fun ThreadsView(app: AppModel) {
             newBot = { botsSheet = BotsSheet(newBot = true) },
             newRoom = { bot -> botsSheet = BotsSheet(newRoom = true, withBot = bot?.id) },
             manage = { botsSheet = BotsSheet() },
+            arrange = { orderingBots = true },
         )
     }
     androidx.activity.compose.BackHandler(enabled = picking != null) { picking = null }
@@ -827,8 +830,9 @@ fun ThreadsView(app: AppModel) {
         } else null
         val bots = app.bots.bots
         val rooms = app.bots.rooms
-        val faces = remember(botsShown, bots, rooms, shape.spoke, personalEntryShown) {
-            if (botsShown) BotsSidebar.faces(BotsSidebar.shownBots(bots, hidingAlma = personalEntryShown), rooms, shape.spoke) else emptyList()
+        val arranged = app.bots.arranged == true
+        val faces = remember(botsShown, bots, rooms, shape.spoke, personalEntryShown, arranged) {
+            if (botsShown) BotsSidebar.faces(BotsSidebar.shownBots(bots, hidingAlma = personalEntryShown), rooms, shape.spoke, arranged) else emptyList()
         }
         BotFaces(app, alma, faces, bots = botsShown, hubActions)
     }
@@ -1233,6 +1237,7 @@ fun ThreadsView(app: AppModel) {
     // Settings is shown by RootView, above this view's per-computer key:
     // another computer picked in it leaves Settings open (Discord: Been).
     if (reordering) ProjectOrderView(app) { reordering = false }
+    if (orderingBots) BotsOrderView(app) { orderingBots = false }
     if (creatingProject) {
         // The new project opens as a new chat in it, and shows in the list.
         NewProjectSheet(app, onDismiss = { creatingProject = false }) { ws -> newChat(ws.id) }

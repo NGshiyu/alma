@@ -2342,6 +2342,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE channel_mappings ADD COLUMN attached INTEGER NOT NULL DEFAULT 0');
         } catch {} // column already exists
+        // Migration: the order the user arranged the bots in (null = never arranged)
+        try {
+            this.sqlite.exec('ALTER TABLE bots ADD COLUMN sort_order INTEGER');
+        } catch {} // column already exists
     }
 
     private migrateProvidersTableRemoveTypeConstraint(): void {

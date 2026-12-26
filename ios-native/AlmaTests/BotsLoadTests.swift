@@ -152,6 +152,45 @@ final class BotsLoadTests: XCTestCase {
         XCTAssertEqual(inCards(m), ["dm1", "r1"])
     }
 
+    /// An order shows at once, stands while a list read before it comes in,
+    /// and goes back when the computer can't keep it. A computer that keeps
+    /// none says nothing of one.
+    func testAnOrderOfBotsIsShownAtOnceAndKept() async throws {
+        func list(_ ids: [String], _ arranged: Bool?) -> JSONValue {
+            var o: [String: JSONValue] = ["bots": .array(ids.map { ["id": .string($0), "slug": .string($0), "name": .string($0), "enabled": true] }),
+                                          "templates": [["id": "t", "name": "T"]]]
+            if let arranged { o["arranged"] = .bool(arranged) }
+            return .object(o)
+        }
+        let mac = mac(), m = BotsModel(), api = AlmaAPI(backend: mac)
+        mac.answer("/api/bots?all=1", list(["alma", "a", "b", "c"], nil))
+        _ = await m.refresh(api)
+        XCTAssertNil(m.arranged)
+        mac.answer("/api/bots?all=1", list(["alma", "a", "b", "c"], false))
+        _ = await m.refresh(api)
+        XCTAssertEqual(m.arranged, false)
+
+        mac.slow = ["/api/bots/order": .milliseconds(200)]
+        mac.answer("/api/bots/order", ["success": true])
+        m.order(["c", "a", "b"], api) { XCTFail($0) }
+        XCTAssertEqual(m.bots.map(\.id), ["alma", "c", "a", "b"])
+        XCTAssertEqual(m.arranged, true)
+        _ = await m.refresh(api)
+        XCTAssertEqual(m.bots.map(\.id), ["alma", "c", "a", "b"], "a list from before the order put the old one back")
+        mac.answer("/api/bots?all=1", list(["alma", "c", "a", "b"], true))
+        let reads = mac.asked("/api/bots?all=1")
+        try await until("read again") { mac.asked("/api/bots?all=1") > reads }
+        XCTAssertEqual(mac.sent("/api/bots/order"), ["ids": ["c", "a", "b"]])
+
+        mac.answer("/api/bots/order", nil)
+        var why: String?
+        m.order(["b", "c", "a"], api) { why = $0 }
+        XCTAssertEqual(m.bots.map(\.id), ["alma", "b", "c", "a"])
+        try await until("refused") { why != nil }
+        XCTAssertEqual(m.bots.map(\.id), ["alma", "c", "a", "b"])
+        XCTAssertEqual(m.arranged, true)
+    }
+
     func testAnotherMacsAnswerIsNotTaken() async throws {
         let mac = mac(), m = BotsModel(), api = AlmaAPI(backend: mac)
         mac.delay = .milliseconds(150)
@@ -170,6 +209,7 @@ private final class BotsMac: Backend, @unchecked Sendable {
     private let lock = NSLock()
     private var answers: [String: JSONValue]
     private var counts: [String: Int] = [:]
+    private var bodies: [String: JSONValue] = [:]
     var delay: Duration?
     var slow: [String: Duration] = [:]
     /// An Alma without bots.
@@ -180,11 +220,13 @@ private final class BotsMac: Backend, @unchecked Sendable {
     init(_ answers: [String: JSONValue]) { self.answers = answers }
 
     func answer(_ path: String, _ j: JSONValue?) { lock.withLock { answers[path] = j } }
+    func sent(_ path: String) -> JSONValue? { lock.withLock { bodies[path] } }
     func asked(_ path: String) -> Int { lock.withLock { counts[path] ?? 0 } }
 
     func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
         let j = lock.withLock { () -> JSONValue? in
             counts[path, default: 0] += 1
+            if let body { bodies[path] = JSONValue.parse(String(decoding: body, as: UTF8.self)) }
             return answers[path]
         }
         if let delay = slow[path] ?? delay { try await Task.sleep(for: delay) }

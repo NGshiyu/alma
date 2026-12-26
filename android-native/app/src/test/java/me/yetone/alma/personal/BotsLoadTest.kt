@@ -175,6 +175,69 @@ class BotsLoadTest {
         assertTrue(m.rooms.isEmpty())
     }
 
+    private fun bots(vararg ids: String, arranged: Boolean? = false) =
+        """{"bots":[${ids.joinToString(",") { """{"id":"$it","slug":"$it","name":"$it","enabled":true}""" }}],"templates":[{"id":"t","name":"T"}]${arranged?.let { ",\"arranged\":$it" } ?: ""}}"""
+
+    /** Dragged into place, the bots stand there at once, through a read that
+     *  began before the computer had the order, and after it. */
+    @Test fun anOrderStandsAtOnceAndThroughAnOlderRead() = runBlocking {
+        val c = computer().apply { answers["/api/bots?all=1"] = bots("a", "b", "c") }
+        val m = model()
+        val api = AlmaApi(c)
+        assertTrue(m.refresh(api))
+        assertEquals(false, m.arranged)
+
+        c.slow["/api/bots/order"] = 300
+        c.answers["/api/bots/order"] = "{\"ok\":true}"
+        m.order(listOf("c", "a", "b"), api) { fail(it) }
+        assertEquals(listOf("c", "a", "b"), m.bots.map { it.id })
+        assertEquals(true, m.arranged)
+        assertTrue(m.refresh(api))
+        assertEquals(listOf("c", "a", "b"), m.bots.map { it.id })
+        assertEquals(true, m.arranged)
+
+        val read = c.asked("/api/bots?all=1")
+        c.answers["/api/bots?all=1"] = bots("c", "a", "b", arranged = true)
+        until("read again") { c.asked("/api/bots?all=1") > read && m.loaded }
+        assertEquals("""{"ids":["c","a","b"]}""", c.sent["/api/bots/order"])
+        assertEquals(listOf("c", "a", "b"), m.bots.map { it.id })
+    }
+
+    @Test fun anOrderTheComputerWontTakeIsPutBack() = runBlocking {
+        val c = computer().apply { answers["/api/bots?all=1"] = bots("a", "b") }
+        val m = model()
+        val api = AlmaApi(c)
+        assertTrue(m.refresh(api))
+        var why: String? = null
+        m.order(listOf("b", "a"), api) { why = it }
+        assertEquals(listOf("b", "a"), m.bots.map { it.id })
+        until("told") { why != null }
+        assertEquals(listOf("a", "b"), m.bots.map { it.id })
+        assertEquals(false, m.arranged)
+    }
+
+    /** An Alma from before the order has none to change, nor does the
+     *  phone's copy make one up. */
+    @Test fun aComputerWithoutAnOrderSaysNothingOfOne() = runBlocking {
+        val dir = Files.createTempDirectory("bots-order").toFile()
+        val cache = ThreadCache(dir)
+        val c = computer().apply { answers["/api/bots?all=1"] = bots("a", "b", arranged = null) }
+        val m = model().apply { this.cache = cache }
+        assertTrue(m.refresh(AlmaApi(c)))
+        assertNull(m.arranged)
+        cache.flush()
+        assertNull(model().apply { restore(ThreadCache(dir).bots()) }.arranged)
+
+        c.answers["/api/bots?all=1"] = bots("b", "a", arranged = true)
+        assertTrue(m.refresh(AlmaApi(c)))
+        cache.flush()
+        val next = model().apply { restore(ThreadCache(dir).bots()) }
+        assertEquals(true, next.arranged)
+        assertEquals(listOf("b", "a"), next.bots.map { it.id })
+        next.clear()
+        assertNull(next.arranged)
+    }
+
     private class Computer(first: Map<String, String>) : Backend {
         val answers = ConcurrentHashMap(first)
         private val counts = ConcurrentHashMap<String, Int>()
@@ -184,9 +247,11 @@ class BotsLoadTest {
         @Volatile var missing = false
         override val displayName = "fake"
         override val isEncrypted = false
+        val sent = ConcurrentHashMap<String, String>()
         fun asked(path: String) = counts[path] ?: 0
         override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
             counts.merge(path, 1, Int::plus)
+            if (body != null) sent[path] = String(body)
             val j = answers[path]
             delay(slow[path] ?: wait)
             return if (j != null) HttpResponse(200, emptyMap(), JsonValue.parse(j.toByteArray())!!.encoded())

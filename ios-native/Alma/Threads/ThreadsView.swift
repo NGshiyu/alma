@@ -103,6 +103,7 @@ struct ThreadsView: View {
     @State private var personalPast: [PersonalPastThread] = []
     /// Bots and rooms: their Manage and New Room sheets.
     @State private var managingBots = false
+    @State private var orderingBots = false
     @State private var newRoom: NewRoomRequest?
     @State private var botsError: String?
 
@@ -1826,6 +1827,7 @@ struct ThreadsView: View {
         }
         .sheet(isPresented: $reordering) { ProjectOrderView() }
         .sheet(isPresented: $managingBots) { BotsDirectorySheet() }
+        .sheet(isPresented: $orderingBots) { BotsOrderView() }
         .sheet(isPresented: $creatingBot) { CreateBotSheet() }
         .alert(botsError ?? "", isPresented: Binding(get: { botsError != nil }, set: { if !$0 { botsError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -2106,17 +2108,11 @@ struct ThreadsView: View {
 
     private var facesShown: Bool { personalOnTop || botsShown }
 
-    /// Alma, then her bots and their rooms, whoever spoke last first.
+    /// Alma, then her bots and their rooms (BotsSidebar.faces).
     private var faces: some View {
         let bots = botsShown ? BotsSidebar.shownBots(app.bots.bots, hidingAlma: personalOnTop) : []
         let rooms = botsShown ? app.bots.rooms : []
-        let spoke = listSections.spoke
-        var items = bots.map { FaceItem.bot($0) } + rooms.map { FaceItem.room($0) }
-        if !spoke.isEmpty {
-            // `sorted` keeps no order between equals; the computer's own is the tie.
-            let rank = items.enumerated().map { ($0.offset, $0.element, $0.element.first ? Date.distantFuture : $0.element.threadId.flatMap { spoke[$0] } ?? .distantPast) }
-            items = rank.sorted { $0.2 != $1.2 ? $0.2 > $1.2 : $0.0 < $1.0 }.map(\.1)
-        }
+        let items = BotsSidebar.faces(bots: bots, rooms: rooms, arranged: app.bots.arranged == true, spoke: listSections.spoke)
         return FaceStrip {
             if personalOnTop { almaFace }
             ForEach(items) { item in
@@ -2184,6 +2180,9 @@ struct ThreadsView: View {
                 Button { newRoom = NewRoomRequest(botId: bot.id) } label: {
                     Label(String(format: String(localized: "New Room with @%@"), bot.slug), systemImage: "number")
                 }
+            }
+            if app.canOrderBots {
+                Button { orderingBots = true } label: { Label("Arrange Bots", systemImage: "arrow.up.arrow.down") }
             }
             Button { managingBots = true } label: { Label("Manage Bots", systemImage: "person.2") }
         }
@@ -3742,25 +3741,6 @@ struct EdgeSwipeBack: UIViewRepresentable {
 }
 
 /// A face in the strip: a bot, or a room of them.
-private enum FaceItem: Identifiable {
-    case bot(BotProfile), room(BotRoom)
-
-    var id: String {
-        switch self {
-        case let .bot(b): "bot:" + b.id
-        case let .room(r): "room:" + r.threadId
-        }
-    }
-    /// The computer's main bot leads whatever was said last.
-    var first: Bool { if case let .bot(b) = self { b.isDefault } else { false } }
-    var threadId: String? {
-        switch self {
-        case let .bot(b): b.dmThreadId
-        case let .room(r): r.threadId
-        }
-    }
-}
-
 /// Counts up; held by a view without being its state.
 final class Counter {
     private(set) var value = 0

@@ -1657,6 +1657,8 @@ export const bots = sqliteTable('bots', {
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
+    /** Place in the user's own order of bots; null = never arranged. */
+    sortOrder: integer('sort_order'),
 });
 
 export type BotRow = InferSelectModel<typeof bots>;

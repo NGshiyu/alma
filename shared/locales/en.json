@@ -8351,6 +8351,7 @@
             "botsWithNew": "Bots ({{count}} new)",
             "rooms": "Rooms",
             "newRoom": "New room",
+            "resetOrder": "Restore Default Order",
             "newRoomWith": "New room with @{{slug}}",
             "viewBubbles": "Show DMs as Bubbles",
             "viewChat": "Show DMs in the Chat View"

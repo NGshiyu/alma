@@ -22,9 +22,16 @@ import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.L10n
 import me.yetone.alma.support.Log
+import me.yetone.alma.threads.BotsSidebar
 
 class BotsModel(private val scope: CoroutineScope) {
     var bots by mutableStateOf<List<BotProfile>>(emptyList()); private set
+    /** Whether the bots stand in an order a person gave them; null where the
+     *  computer can't be given one. */
+    var arranged by mutableStateOf<Boolean?>(null); private set
+    /** The order on its way to the computer: a read begun before it is taken
+     *  there must not put the bots back. */
+    private var ordering: List<String>? = null
     var templates by mutableStateOf<List<BotTemplate>>(emptyList()); private set
     var proposals by mutableStateOf<List<BotProposal>>(emptyList()); private set
     var rooms by mutableStateOf<List<BotRoom>>(emptyList()); private set
@@ -199,7 +206,8 @@ class BotsModel(private val scope: CoroutineScope) {
                 // for the rooms too (`loaded`), or a room's chat would be
                 // anybody's for that long.
                 supported = true
-                bots = overview.bots
+                bots = ordering?.let { BotsSidebar.inOrder(overview.bots, it) } ?: overview.bots
+                if (ordering == null) arranged = overview.arranged
                 templates = overview.templates
                 proposals = overview.proposals
                 val fetchedRooms = read { roomsReq.await() }
@@ -213,7 +221,7 @@ class BotsModel(private val scope: CoroutineScope) {
                         older.forEach { thinkingAt.remove(it) }
                         thinkingByRoom = thinkingByRoom - older
                     }
-                    keep(overview.raw, fetchedRooms.raw)
+                    keep(overview.raw, fetchedRooms.raw, overview.arranged)
                 }
                 loaded = true
             } else if (asked) {
@@ -260,6 +268,40 @@ class BotsModel(private val scope: CoroutineScope) {
         if (reason != null) note("bots and rooms not read: $reason")
     }
 
+    /**
+     * Stands the bots as given, here at once and then on the computer, for
+     * its other clients too; nothing given goes back to the computer's own
+     * order. [failed] says why the computer wouldn't, with the bots back as
+     * they were.
+     */
+    fun order(ids: List<String>, api: AlmaApi?, failed: (String) -> Unit) {
+        api ?: return
+        val before = bots to arranged
+        val generation = generation
+        if (ids.isNotEmpty()) bots = BotsSidebar.inOrder(bots, ids)
+        arranged = ids.isNotEmpty()
+        ordering = ids
+        scope.launch {
+            val error = try {
+                api.orderBots(ids)
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                e
+            }
+            // Another computer, or a newer order, has the say.
+            if (generation != this@BotsModel.generation || ordering !== ids) return@launch
+            ordering = null
+            if (error != null) {
+                bots = before.first
+                arranged = before.second
+                failed(ErrorText.of(error, "Couldn't save the order."))
+            }
+            scheduleRefresh(api)
+        }
+    }
+
     // The phone's copy
 
     /**
@@ -273,17 +315,19 @@ class BotsModel(private val scope: CoroutineScope) {
         if (loaded || list == null) return
         saved = copy
         bots = list.mapNotNull { BotProfile.from(it) }
+        arranged = copy["arranged"]?.bool
         rooms = copy["rooms"]?.array.orEmpty().mapNotNull { BotRoom.from(it) }
         supported = true
         loaded = true
     }
 
-    private fun keep(bots: JsonValue, rooms: JsonValue) {
-        val copy = JsonValue.of(
+    private fun keep(bots: JsonValue, rooms: JsonValue, arranged: Boolean?) {
+        val copy = JsonValue.of(*listOfNotNull(
             "bots" to bots,
             // Who was thinking then says nothing about later.
             "rooms" to JsonValue.Arr(rooms.array.orEmpty().map { r -> r.obj?.let { JsonValue.Obj(it - "runtime") } ?: r }),
-        )
+            arranged?.let { "arranged" to it },
+        ).toTypedArray())
         if (copy == saved) return
         saved = copy
         cache?.saveBots(copy)
@@ -306,6 +350,8 @@ class BotsModel(private val scope: CoroutineScope) {
         saved = null
         supported = true
         bots = emptyList()
+        arranged = null
+        ordering = null
         templates = emptyList()
         proposals = emptyList()
         rooms = emptyList()

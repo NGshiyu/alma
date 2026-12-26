@@ -514,7 +514,8 @@ func (r *Registry) GetDefaultBot(ctx context.Context) (*BotProfile, error) {
 	return r.EnsureDefaultBot(ctx, "")
 }
 
-// ListBots lists all bots (default first, then newest).
+// ListBots lists all bots: the default one first, then the order a person
+// arranged them in (OrderBots), then those never arranged, oldest first.
 func (r *Registry) ListBots(ctx context.Context, includeDisabled bool) ([]BotProfile, error) {
 	db, err := r.db(ctx)
 	if err != nil {
@@ -527,7 +528,7 @@ func (r *Registry) ListBots(ctx context.Context, includeDisabled bool) ([]BotPro
 	if !includeDisabled {
 		q += ` WHERE enabled = 1`
 	}
-	q += ` ORDER BY is_default DESC, created_at ASC`
+	q += botOrderSQL
 	rows, err := db.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err
@@ -542,6 +543,95 @@ func (r *Registry) ListBots(ctx context.Context, includeDisabled bool) ([]BotPro
 		out = append(out, *b)
 	}
 	return out, rows.Err()
+}
+
+// botOrderSQL is the one order bots are listed in, on every client.
+const botOrderSQL = ` ORDER BY is_default DESC, sort_order IS NULL, sort_order, created_at, id`
+
+// Arranged reports whether a person put the bots in an order of their own.
+func (r *Registry) Arranged(ctx context.Context) (bool, error) {
+	db, err := r.db(ctx)
+	if err != nil {
+		return false, err
+	}
+	var n int
+	err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM bots WHERE sort_order IS NOT NULL)`).Scan(&n)
+	return n != 0, err
+}
+
+// OrderBots puts the bots named by ids in that order (X: @ycyc0421). A
+// client may name only the bots it shows: they change places among
+// themselves and every other bot stays where it is. The default bot always
+// comes first, so it has no place of its own; an id nobody knows (deleted
+// meanwhile) is passed over. No ids at all goes back to the order the bots
+// were made in.
+func (r *Registry) OrderBots(ctx context.Context, ids []string) error {
+	db, err := r.db(ctx)
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		_, err := db.ExecContext(ctx, `UPDATE bots SET sort_order = NULL WHERE sort_order IS NOT NULL`)
+		return err
+	}
+	now, err := botIDsInOrder(ctx, db)
+	if err != nil {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for i, id := range orderWithin(now, ids) {
+		if _, err := tx.ExecContext(ctx, `UPDATE bots SET sort_order = ? WHERE id = ?`, i+1, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// botIDsInOrder is every bot but the default one, as ListBots orders them.
+func botIDsInOrder(ctx context.Context, db *sql.DB) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT id FROM bots WHERE is_default = 0`+botOrderSQL)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// orderWithin is now with the entries named by ids put in the order of ids,
+// in the places those entries already hold.
+func orderWithin(now, ids []string) []string {
+	known := make(map[string]bool, len(now))
+	for _, id := range now {
+		known[id] = true
+	}
+	moved := make(map[string]bool, len(ids))
+	var next []string
+	for _, id := range ids {
+		if known[id] && !moved[id] {
+			moved[id] = true
+			next = append(next, id)
+		}
+	}
+	out := make([]string, 0, len(now))
+	for _, id := range now {
+		if moved[id] {
+			id, next = next[0], next[1:]
+		}
+		out = append(out, id)
+	}
+	return out
 }
 
 // GetBot resolves a bot by id or @slug (case-insensitive).

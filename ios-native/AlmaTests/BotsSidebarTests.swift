@@ -30,6 +30,29 @@ final class BotsSidebarTests: XCTestCase {
         XCTAssertEqual(BotsSidebar.shownBots(bots, hidingAlma: true).map(\.id), ["writer", "designer"])
     }
 
+    /// Bots a person put in order keep it, whoever spoke last, with the
+    /// rooms after them; without one, whoever spoke last is first
+    /// (X: @ycyc0421).
+    func testFacesKeepTheOrderTheyWereGiven() {
+        let bots = [bot("alma", dm: "t-alma"), bot("writer", dm: "t-w"), bot("designer", dm: "t-d"), bot("pm")]
+        let rooms = [room("r1", members: ["pm"]), room("r2", members: ["pm"])]
+        let spoke = ["t-w": Date(timeIntervalSince1970: 1), "r2": Date(timeIntervalSince1970: 2), "t-d": Date(timeIntervalSince1970: 3)]
+        func ids(_ arranged: Bool, _ spoke: [String: Date]) -> [String] {
+            BotsSidebar.faces(bots: bots, rooms: rooms, arranged: arranged, spoke: spoke).map(\.id)
+        }
+        XCTAssertEqual(ids(false, spoke), ["bot:alma", "bot:designer", "room:r2", "bot:writer", "bot:pm", "room:r1"])
+        XCTAssertEqual(ids(true, spoke), ["bot:alma", "bot:writer", "bot:designer", "bot:pm", "room:r2", "room:r1"])
+        XCTAssertEqual(ids(true, [:]), ["bot:alma", "bot:writer", "bot:designer", "bot:pm", "room:r1", "room:r2"])
+    }
+
+    /// Only the bots named change places; one that is gone, or named twice,
+    /// takes nobody's.
+    func testOrderMovesOnlyTheBotsNamed() {
+        let bots = [bot("alma"), bot("a"), bot("off", enabled: false), bot("b"), bot("c")]
+        XCTAssertEqual(BotsSidebar.inOrder(bots, ["c", "gone", "a", "c", "b"]).map(\.id), ["alma", "c", "off", "a", "b"])
+        XCTAssertEqual(BotsSidebar.inOrder(bots, []).map(\.id), bots.map(\.id))
+    }
+
     /// The chat list leaves out what the strip holds: every room's chat and
     /// each listed bot's 1:1 chat, never a disabled bot's (it has no face)
     /// nor Alma's (her conversation has its own).

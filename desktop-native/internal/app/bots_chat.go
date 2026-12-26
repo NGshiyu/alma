@@ -490,7 +490,7 @@ func (a *App) sbBotsUnderCard() bool {
 func (a *App) sbBotsListed() []api.BotProfile {
 	card := a.sbBotsUnderCard()
 	out := make([]api.BotProfile, 0, len(a.bots.bots))
-	for _, b := range a.bots.bots {
+	for _, b := range botsInOrder(a.bots.bots, a.bots.order.local) {
 		if b.Enabled && !(b.IsDefault && card) {
 			out = append(out, b)
 		}
@@ -530,6 +530,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 			for _, bot := range bots {
 				active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
 				row := a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
+				a.sbBotRowDrag(row, &bot, bots)
 				if row.Clicked() {
 					a.openBotDM(bot.ID)
 				}
@@ -547,6 +548,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 					if view, _ := a.botDMViewLabel(); m.Item(view).Chosen() { // bots_dm_view.go
 						a.botDMSetChatView(!a.botDMChatView())
 					}
+					a.botsOrderMenu(m)
 					if !bot.IsDefault {
 						m.Separator()
 						if m.Item(T("settings.bots.deleteBotMenu", "Delete Bot…")).Chosen() {

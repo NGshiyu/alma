@@ -9,6 +9,12 @@ import Observation
 @Observable
 final class BotsModel {
     private(set) var bots: [BotProfile] = []
+    /// Whether `bots` stand in an order a person gave them, on any device;
+    /// nil from a computer whose Alma predates that, which can't keep one.
+    private(set) var arranged: Bool?
+    /// An order on its way to the computer: a list read meanwhile may still
+    /// be the old one.
+    @ObservationIgnored private var ordering: [String]?
     private(set) var templates: [BotTemplate] = []
     private(set) var proposals: [BotProposal] = []
     private(set) var rooms: [BotRoom] = []
@@ -53,8 +59,9 @@ final class BotsModel {
     /// Bots with no Mac behind them (ALMA_DEV_SCREEN=bots); a delete
     /// drops the row here instead of asking the server.
     private(set) var devSeeded = false
-    func devSeed(_ bots: [BotProfile], rooms: [BotRoom] = []) {
+    func devSeed(_ bots: [BotProfile], rooms: [BotRoom] = [], arranged: Bool? = nil) {
         self.bots = bots
+        self.arranged = arranged
         self.rooms = rooms
         devSeeded = true
         loaded = true
@@ -201,7 +208,8 @@ final class BotsModel {
             // anybody's for that long.
             if let overview, generation == self.generation, !Task.isCancelled {
                 supported = true
-                bots = overview.bots
+                bots = ordering.map { BotsSidebar.inOrder(overview.bots, $0) } ?? overview.bots
+                if ordering == nil, arranged != overview.arranged { arranged = overview.arranged }
                 templates = overview.templates
                 proposals = overview.proposals
             }
@@ -228,7 +236,7 @@ final class BotsModel {
                     thinkingAt.removeValue(forKey: id)
                     thinkingByRoom.removeValue(forKey: id)
                 }
-                keep((overview.raw, fetchedRooms.raw))
+                keep((overview.raw, fetchedRooms.raw, overview.arranged))
             }
             loaded = true
         } catch {
@@ -252,6 +260,29 @@ final class BotsModel {
         return failure == nil
     }
 
+    /// Puts the bots in the order given, on every device: here at once, and
+    /// as they were if the computer can't keep it, which `failed` hears of.
+    /// No ids: the order they were made in.
+    func order(_ ids: [String], _ api: AlmaAPI?, failed: @escaping (String) -> Void) {
+        let before = (bots, arranged), generation = generation
+        if !ids.isEmpty { bots = BotsSidebar.inOrder(bots, ids) }
+        arranged = !ids.isEmpty
+        guard let api else { return }
+        ordering = ids
+        Task {
+            var failure: Error?
+            do { try await api.orderBots(ids) } catch { failure = error }
+            // Another drag has its own order under way.
+            guard generation == self.generation, ordering == ids else { return }
+            ordering = nil
+            if let failure {
+                (bots, arranged) = before
+                failed(failure.localizedDescription)
+            }
+            scheduleRefresh(api)
+        }
+    }
+
     /// Each reason once in the connection log: a read that fails is tried
     /// again and again.
     private func say(_ reason: String?) {
@@ -271,18 +302,21 @@ final class BotsModel {
         saved = copy
         bots = list.compactMap(BotProfile.init)
         rooms = (copy["rooms"]?.array ?? []).compactMap(BotRoom.init)
+        arranged = copy["arranged"]?.bool
         supported = true
         loaded = true
     }
 
-    private func keep(_ read: (bots: JSONValue, rooms: JSONValue)?) {
+    private func keep(_ read: (bots: JSONValue, rooms: JSONValue, arranged: Bool?)?) {
         let copy = read.map { read in
-            JSONValue.object(["bots": read.bots, "rooms": .array((read.rooms.array ?? []).map { room in
+            var o: [String: JSONValue] = ["bots": read.bots, "rooms": .array((read.rooms.array ?? []).map { room in
                 // Who was thinking then says nothing about later.
                 guard var o = room.object else { return room }
                 o["runtime"] = nil
                 return .object(o)
-            })])
+            })]
+            if let arranged = read.arranged { o["arranged"] = .bool(arranged) }
+            return JSONValue.object(o)
         }
         guard copy != saved || copy == nil else { return }
         saved = copy
@@ -300,6 +334,8 @@ final class BotsModel {
         saved = nil
         supported = true
         bots = []
+        arranged = nil
+        ordering = nil
         templates = []
         proposals = []
         rooms = []

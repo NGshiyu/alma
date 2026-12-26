@@ -8275,6 +8275,7 @@
             "botsWithNew": "ボット（新着 {{count}}）",
             "rooms": "ルーム",
             "newRoom": "新しいルーム",
+            "resetOrder": "元の順序に戻す",
             "newRoomWith": "@{{slug}} と新しいルーム",
             "viewBubbles": "DM を吹き出しで表示",
             "viewChat": "DM を通常のチャット表示にする"

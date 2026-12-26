@@ -509,6 +509,9 @@
 "New Room with @%@" = "和 @%@ 新建房间";
 "Manage" = "管理";
 "Manage Bots" = "管理机器人";
+"Arrange Bots" = "排列机器人";
+"Restore Default Order" = "恢复默认顺序";
+"Couldn't save the order." = "没能保存顺序。";
 "1 bot" = "1 个机器人";
 "%lld bots" = "%lld 个机器人";
 "Allow in Chat" = "本对话允许";

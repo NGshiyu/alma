@@ -56,12 +56,28 @@ object BotsSidebar {
         }
     }
 
-    /** The default bot first, then whoever spoke last. Those that never did
-     *  keep the computer's order, after the others. */
-    internal fun faces(bots: List<BotProfile>, rooms: List<BotRoom>, spoke: Map<String, Instant>): List<Face> {
-        val all = bots.map { Face.Bot(it) } + rooms.map { Face.Room(it) }
-        val (first, rest) = all.partition { it is Face.Bot && it.bot.isDefault }
-        return first + rest.sortedByDescending { f -> f.threadId?.let { spoke[it] } ?: Instant.MIN }
+    /**
+     * The default bot first, then whoever spoke last; those that never did
+     * keep the computer's order, after the others. [arranged] by a person,
+     * the bots stand as they were put, whoever speaks, with the rooms after
+     * them.
+     */
+    internal fun faces(bots: List<BotProfile>, rooms: List<BotRoom>, spoke: Map<String, Instant>, arranged: Boolean = false): List<Face> {
+        val (first, others) = bots.partition { it.isDefault }
+        fun lastSpoke(list: List<Face>) = list.sortedByDescending { f -> f.threadId?.let { spoke[it] } ?: Instant.MIN }
+        val own = others.map { Face.Bot(it) }
+        val shared = rooms.map { Face.Room(it) }
+        return first.map { Face.Bot(it) } + if (arranged) own + lastSpoke(shared) else lastSpoke(own + shared)
+    }
+
+    /** [bots] with the ones [ids] names in that order, in the places they
+     *  had between them; the others stay where they are. */
+    fun inOrder(bots: List<BotProfile>, ids: List<String>): List<BotProfile> {
+        val byId = bots.associateBy { it.id }
+        val named = ids.distinct().mapNotNull { byId[it] }
+        val moved = named.mapTo(HashSet()) { it.id }
+        val next = named.iterator()
+        return bots.map { if (it.id in moved) next.next() else it }
     }
 }
 
@@ -75,7 +91,13 @@ internal class BotsHubActions(
     /** New Room, with the bot already in it when one is given. */
     val newRoom: (BotProfile?) -> Unit,
     val manage: () -> Unit,
+    /** The order the bots stand in. */
+    val arrange: () -> Unit,
 )
+
+/** Whether there are bots to put in order, and a computer to keep it. */
+internal val AppModel.canOrderBots: Boolean
+    get() = status.isOnline && bots.arranged != null && BotsSidebar.shownBots(bots.bots).count { !it.isDefault } > 1
 
 /** Alma's own face, before the others: her conversation beside the list. */
 @Immutable
@@ -159,6 +181,7 @@ private fun BotFaceMenu(app: AppModel, bot: BotProfile, open: Boolean, dismiss: 
             MenuItem(title, "bubble.left") { a.openThread(id) }
         }) else null,
         if (online) MenuItem("New Room with @${bot.slug}", "plus") { a.newRoom(bot) } else null,
+        if (app.canOrderBots) MenuItem("Arrange Bots", "arrow.up.arrow.down") { a.arrange() } else null,
         MenuItem("Manage Bots", "person.2") { a.manage() },
     ), offset = faceMenuOffset)
 }

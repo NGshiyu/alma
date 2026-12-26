@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import me.yetone.alma.app.AppModel
@@ -58,9 +59,15 @@ fun ProjectOrderView(app: AppModel, onDismiss: () -> Unit) {
     }
 }
 
-/** An edit-mode list: rows dragged by their trailing grip, the others making room. */
+/** An edit-mode list: rows dragged by their trailing grip, the others making
+ *  room. [face] stands before the name, a folder unless said otherwise. */
 @Composable
-private fun ReorderList(items: List<Pair<String, String>>, onMove: (List<String>) -> Unit) {
+internal fun ReorderList(
+    items: List<Pair<String, String>>,
+    faceWidth: Dp = 22.dp,
+    face: @Composable (String) -> Unit = { Sym("folder", 15.dp, Sys.secondaryLabel) },
+    onMove: (List<String>) -> Unit,
+) {
     var dragging by remember { mutableStateOf<String?>(null) }
     var dragY by remember { mutableFloatStateOf(0f) }
     var rowH by remember { mutableIntStateOf(1) }
@@ -93,7 +100,7 @@ private fun ReorderList(items: List<Pair<String, String>>, onMove: (List<String>
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) { Sym("folder", 15.dp, Sys.secondaryLabel) }
+                    Box(Modifier.width(faceWidth), contentAlignment = Alignment.Center) { face(id) }
                     T(name, IosFont.body, Theme.Text.primary, maxLines = 1, modifier = Modifier.weight(1f))
                     Box(
                         Modifier.size(52.dp).pointerInput(id, items) {
@@ -122,7 +129,7 @@ private fun ReorderList(items: List<Pair<String, String>>, onMove: (List<String>
                         }
                     }
                 }
-                if (i < items.lastIndex && !isDragged) Hairline(Modifier.align(Alignment.BottomStart).padding(start = 48.5.dp))
+                if (i < items.lastIndex && !isDragged) Hairline(Modifier.align(Alignment.BottomStart).padding(start = 26.5.dp + faceWidth))
             }
         }
     }

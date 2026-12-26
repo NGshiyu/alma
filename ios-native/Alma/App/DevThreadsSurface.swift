@@ -76,19 +76,23 @@ struct DevThreadsSurface: View {
                 ]]])
             }
             // ALMA_DEV_THREADS_BOTS=1: Alma and two bots of the user's, in a
-            // room, over the chats.
+            // room, over the chats; =4: two bots more.
             if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_BOTS"] != nil {
-                let seed: [JSONValue] = [
+                var seed: [JSONValue] = [
                     ["id": "alma", "slug": "alma", "name": "Alma", "isDefault": true, "enabled": true],
                     ["id": "designer", "slug": "designer", "name": "Designer", "color": "#8b5cf6", "enabled": true, "dmThreadId": "c2"],
                     ["id": "pm", "slug": "pm", "name": "Product Manager", "color": "#f59e0b", "enabled": true],
                     ["id": "old", "slug": "old", "name": "Retired", "enabled": false],
                 ]
+                if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_BOTS"] == "4" {
+                    seed += [["id": "writer", "slug": "writer", "name": "Writer", "color": "#4a83d8", "enabled": true],
+                             ["id": "scout", "slug": "scout", "name": "Researcher", "color": "#3fa37a", "enabled": true]]
+                }
                 let room: JSONValue = ["threadId": "c3", "title": "Designer & Product Manager", "mode": "group", "members": [
                     ["botId": "designer", "slug": "designer", "name": "Designer", "color": "#8b5cf6"],
                     ["botId": "pm", "slug": "pm", "name": "Product Manager", "color": "#f59e0b"],
                 ]]
-                app.bots.devSeed(seed.compactMap(BotProfile.init), rooms: [room].compactMap(BotRoom.init))
+                app.bots.devSeed(seed.compactMap(BotProfile.init), rooms: [room].compactMap(BotRoom.init), arranged: false)
             }
             // ALMA_DEV_THREADS_HERDR=1: the Mac runs herdr (the bar's Agents button).
             if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_HERDR"] == "1" {
