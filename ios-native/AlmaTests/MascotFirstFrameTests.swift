@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 import XCTest
 @testable import Alma
 
@@ -52,6 +53,83 @@ final class MascotFirstFrameTests: XCTestCase {
         try await wait("her page to draw her") { s.page?.drawn == true }
         XCTAssertFalse(pictureShown(s), "her picture still lies under her page")
         XCTAssertEqual(s.page?.web.frame, s.bounds)
+    }
+
+    /// A page without its art yet is a light page with a row of buttons in a
+    /// browser. Over her picture it was a white flash each time her chat
+    /// opened (postmortem/620).
+    func testNothingButHerIsSeenWhileHerPageLoads() async throws {
+        let root = window.rootViewController!.view!
+        root.backgroundColor = .black
+        let s = stage()
+        root.addSubview(s)
+        window.layoutIfNeeded()
+        // The corner beside her head, where neither she nor her picture is.
+        let corner = CGPoint(x: s.frame.minX + 4, y: s.frame.minY + 4)
+        var frames = 0, light = 0, early = 0
+        var last: Date?
+        let end = Date.now.addingTimeInterval(15)
+        while Date.now < end, last.map({ Date.now < $0 }) ?? true {
+            if let page = s.page {
+                frames += 1
+                if brightness(at: corner) > 40 { light += 1 }
+                if !page.drawn, page.web.alpha > 0 { early += 1 }
+                if page.drawn, last == nil { last = Date.now.addingTimeInterval(0.4) }
+            }
+            try await Task.sleep(for: .milliseconds(4))
+        }
+        XCTAssertEqual(s.page?.drawn, true, "her page never drew her")
+        XCTAssertEqual(s.page?.web.alpha, 1, "her page has drawn her and isn't seen")
+        XCTAssertGreaterThan(frames, 10)
+        XCTAssertEqual(light, 0, "her disc was a white page in \(light) of \(frames) looks")
+        XCTAssertEqual(early, 0, "her page was over her picture before it had drawn her")
+    }
+
+    /// The page loads itself again when it loses its canvas: her picture is
+    /// back until she is.
+    func testHerPictureIsBackWhileHerPageLoadsAgain() async throws {
+        let s = stage()
+        window.rootViewController!.view.addSubview(s)
+        try await wait("her page to draw her") { s.page?.drawn == true }
+        let page = try XCTUnwrap(s.page)
+        page.web.evaluateJavaScript("location.reload()", completionHandler: nil)
+        try await wait("her page to go") { !page.drawn }
+        XCTAssertTrue(pictureShown(s), "nothing of her while her page loads again")
+        XCTAssertEqual(page.web.alpha, 0)
+        try await wait("her page to draw her again") { page.drawn }
+        XCTAssertFalse(pictureShown(s))
+        XCTAssertEqual(page.web.alpha, 1)
+    }
+
+    /// The same, asked of the page: its art never comes here.
+    func testHerPageIsBareBeforeHerArtLoads() async throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "Mascot"))
+        let html = try String(contentsOf: url, encoding: .utf8)
+        let waiting = html.replacingOccurrences(of: "<script type=\"module\">", with: "<script type=\"text/plain\">")
+        XCTAssertNotEqual(html, waiting)
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 90, height: 90))
+        window.rootViewController!.view.addSubview(web)
+        web.loadHTMLString(waiting, baseURL: URL(string: "https://alma.invalid/index.html?embed&bust"))
+        try await wait("the page") { web.title?.isEmpty == false && !web.isLoading }
+        let seen = try await web.evaluateJavaScript("""
+        [getComputedStyle(document.documentElement).backgroundColor, getComputedStyle(document.body).backgroundColor,
+         getComputedStyle(document.getElementById('moods')).display].join(' | ')
+        """) as? String
+        XCTAssertEqual(seen, "rgba(0, 0, 0, 0) | rgba(0, 0, 0, 0) | none")
+    }
+
+    /// 0–255, of what is on screen at a point of the window.
+    private func brightness(at point: CGPoint) -> Int {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let shot = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in
+            window.drawHierarchy(in: window.bounds.offsetBy(dx: -point.x, dy: -point.y), afterScreenUpdates: false)
+        }
+        var px = [UInt8](repeating: 0, count: 4)
+        let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        ctx?.draw(shot.cgImage!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (Int(px[0]) + Int(px[1]) + Int(px[2])) / 3
     }
 
     func testARowNobodySeesMakesNoPage() async throws {

@@ -205,12 +205,16 @@ final class MascotStage: UIView {
         }
     }
 
-    /// Her picture, unless her page is here and has drawn her.
+    /// Her picture, unless her page is here and has drawn her. The page lies
+    /// over the picture, so until then it is there but not seen: whatever it
+    /// paints while it loads would stand in her place (postmortem/620).
     fileprivate func settle() {
+        let drawn = page?.drawn == true
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         picture.frame = bounds
-        picture.isHidden = holdsPage && page?.drawn == true
+        picture.isHidden = holdsPage && drawn
+        if holdsPage { page?.web.alpha = drawn ? 1 : 0 }
         CATransaction.commit()
     }
 
@@ -265,11 +269,14 @@ enum MascotPicture {
         web.isAccessibilityElement = true
         web.accessibilityLabel = "Alma"
         web.navigationDelegate = self
-        // The page names itself "drawn" two frames after its first.
+        // The page names itself "drawn" two frames after its first. It loads
+        // itself again when it loses its canvas, and has its old name until
+        // she is back.
         title = web.observe(\.title) { [weak self] web, _ in
             MainActor.assumeIsolated {
-                guard let self, !self.drawn, web.title == "drawn" else { return }
-                self.drawn = true
+                let now = web.title == "drawn"
+                guard let self, self.drawn != now else { return }
+                self.drawn = now
                 self.stages.allObjects.forEach { $0.settle() }
             }
         }

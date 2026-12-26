@@ -28,6 +28,12 @@
 </style>
 </head>
 <body>
+<script>
+// Embedded: just her, from the first paint on. The module below waits for her
+// art to load, and until then the page stood there as it is in a browser, a
+// light page with the row of mood buttons, over her picture in the app.
+{ const q = new URLSearchParams(location.search); if (q.has('embed')) { document.body.classList.add('embed'); if (q.has('bust')) document.body.classList.add('bust'); document.documentElement.style.background = 'transparent'; } }
+</script>
 <canvas id="stage"></canvas>
 <canvas id="fx"></canvas>
 <div id="say"></div>
@@ -439,7 +445,6 @@ addEventListener('pointermove', e => {
 });
 canvas.addEventListener('pointerdown', () => { wake(1.5); poke(); });
 const embed = new URLSearchParams(location.search).has('embed');
-if (embed) { document.body.classList.add('embed'); if (new URLSearchParams(location.search).has('bust')) document.body.classList.add('bust'); document.documentElement.style.background = 'transparent'; resize(); }
 // the app drives her: mood from the conversation, a pulse per streamed chunk
 let mouthOff = 0;
 window.alma = {
