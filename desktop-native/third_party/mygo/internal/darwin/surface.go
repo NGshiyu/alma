@@ -1083,10 +1083,12 @@ func registerSurfaceClass() {
 			// (doCommandBySelector:). So is Backspace while an input
 			// method is on: the Korean one composes without marked text,
 			// replacing the syllable before the caret, and takes a jamo
-			// back with Backspace the same way (한 → 하).
+			// back with Backspace the same way (한 → 하). Backspace with
+			// Ctrl is a shortcut, which the content gets at once as other
+			// Ctrl chords.
 			// (egoist/mygo#1404, egoist/mygo#2100)
 			key := platform.SurfaceEvent{Kind: platform.KeyPressed, Key: eventKey(ev), PhysicalKey: physicalKey(ev), Mods: mods, Repeat: sendBool(ev, "isARepeat")}
-			withheld := ime && (s.hasMarkedText() || key.Key == platform.KeyBackspace)
+			withheld := ime && (s.hasMarkedText() || key.Key == platform.KeyBackspace && mods&platform.ModCtrl == 0)
 			if !withheld {
 				s.send(key)
 			}
