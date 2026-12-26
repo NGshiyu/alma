@@ -45,7 +45,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -61,25 +60,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -98,7 +92,6 @@ import me.yetone.alma.design.Theme
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.semibold
-import me.yetone.alma.design.sysFont
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
 import me.yetone.alma.support.OrientationLock
@@ -679,7 +672,8 @@ private fun MarkdownTableFullscreenView(
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
         ) {
-            val viewportW = constraints.maxWidth
+            val room = constraints.maxWidth
+            val high = constraints.maxHeight
             val hScroll = rememberScrollState()
             val vScroll = rememberScrollState()
             Box(
@@ -688,151 +682,7 @@ private fun MarkdownTableFullscreenView(
                     .verticalScroll(vScroll)
                     .horizontalScroll(hScroll),
             ) {
-                SelectionContainer {
-                    FullscreenTableGrid(
-                        rows = item.rows,
-                        cols = item.columnCount,
-                        minTotalWidthPx = viewportW,
-                        headerOffsetY = { vScroll.value.toFloat().coerceAtLeast(0f) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FullscreenTableGrid(
-    rows: List<List<TableCell>>,
-    cols: Int,
-    minTotalWidthPx: Int,
-    headerOffsetY: () -> Float,
-) {
-    val sep = Theme.Surface.separator
-    val headerBg = Theme.Surface.codeBlock
-    val altBg = Theme.Surface.codeBlock.copy(alpha = 0.45f)
-    val bodyBg = Theme.Surface.background
-    val stride = cols + 1
-    val measuredColWidths = remember(cols) { IntArray(cols) }
-
-    Layout(
-        content = {
-            rows.forEachIndexed { r, row ->
-                val isHeader = r == 0
-                val stickyMod = if (isHeader) Modifier.graphicsLayer { translationY = headerOffsetY() } else Modifier
-                // Child 0 of each row group: full-width row background, vertical cell hairlines, and bottom rule.
-                Column(
-                    stickyMod.drawWithContent {
-                        drawContent()
-                        val lineW = 0.5.dp.toPx()
-                        val lineColor = sep.copy(alpha = 0.35f)
-                        var x = 0f
-                        for (c in 0 until cols - 1) {
-                            x += measuredColWidths[c].toFloat()
-                            drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), lineW)
-                        }
-                    },
-                ) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .background(if (isHeader) headerBg else if (r % 2 == 0) altBg else bodyBg),
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(if (isHeader) 1.dp else 0.5.dp)
-                            .background(sep.copy(alpha = if (isHeader) 1f else 0.7f)),
-                    )
-                }
-                // Children 1..cols of each row group: cells measured once at their column width.
-                for (c in 0 until cols) {
-                    val cell = row.getOrNull(c)
-                    val align = when (cell?.alignment) {
-                        TableCell.Alignment.CENTER -> TextAlign.Center
-                        TableCell.Alignment.RIGHT -> TextAlign.End
-                        else -> TextAlign.Start
-                    }
-                    Box(stickyMod.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        if (cell != null) {
-                            MdInlineText(
-                                cell,
-                                sysFont(17).copy(
-                                    fontSize = 15.sp,
-                                    lineHeight = 21.sp,
-                                    fontWeight = if (isHeader) FontWeight.SemiBold else FontWeight.Normal,
-                                ),
-                                Modifier.fillMaxWidth(),
-                                align,
-                            )
-                        }
-                    }
-                }
-            }
-        },
-    ) { measurables, _ ->
-        val minColW = 88.dp.roundToPx()
-        val maxColW = 360.dp.roundToPx()
-        val colWidths = IntArray(cols) { minColW }
-
-        for (r in rows.indices) {
-            val base = r * stride
-            for (c in 0 until cols) {
-                val m = measurables[base + 1 + c]
-                val ideal = m.maxIntrinsicWidth(Constraints.Infinity).coerceIn(minColW, maxColW)
-                if (ideal > colWidths[c]) colWidths[c] = ideal
-            }
-        }
-
-        val naturalW = colWidths.sum()
-        if (naturalW in 1 until minTotalWidthPx) {
-            val extra = minTotalWidthPx - naturalW
-            val perCol = extra / cols
-            val rem = extra % cols
-            for (c in 0 until cols) {
-                colWidths[c] += perCol + if (c < rem) 1 else 0
-            }
-        }
-        colWidths.copyInto(measuredColWidths)
-
-        val totalW = maxOf(minTotalWidthPx, colWidths.sum())
-        val minHeaderH = 40.dp.roundToPx()
-        val minBodyH = 38.dp.roundToPx()
-        val rowHeights = IntArray(rows.size)
-        val cellPlaceables = Array(rows.size * cols) { idx ->
-            val r = idx / cols
-            val c = idx % cols
-            measurables[r * stride + 1 + c].measure(Constraints.fixedWidth(colWidths[c]))
-        }
-
-        for (r in rows.indices) {
-            var h = if (r == 0) minHeaderH else minBodyH
-            for (c in 0 until cols) {
-                h = maxOf(h, cellPlaceables[r * cols + c].height)
-            }
-            rowHeights[r] = h
-        }
-
-        val bgPlaceables = Array(rows.size) { r ->
-            measurables[r * stride].measure(Constraints.fixed(totalW, rowHeights[r]))
-        }
-
-        val totalH = rowHeights.sum()
-        layout(totalW, totalH) {
-            var y = 0
-            for (r in rows.indices) {
-                val isHeader = r == 0
-                val rowH = rowHeights[r]
-                bgPlaceables[r].placeRelative(0, y, zIndex = if (isHeader) 10f else 0f)
-                var x = 0
-                for (c in 0 until cols) {
-                    val p = cellPlaceables[r * cols + c]
-                    val dy = (rowH - p.height) / 2
-                    p.placeRelative(x, y + dy, zIndex = if (isHeader) 11f else 1f)
-                    x += colWidths[c]
-                }
-                y += rowH
+                FullTableGrid(item.rows, item.columnCount, room, high, down = vScroll, across = hScroll)
             }
         }
     }

@@ -45,7 +45,9 @@ internal class CellWords(val text: AnnotatedString, private val style: TextStyle
     private var side = 0
 
     /** On one line, as wide as the words are; again once a font it waited for has come. */
-    private fun free(): TextLayoutResult = line?.takeIf { !it.multiParagraph.intrinsics.hasStaleResolvedFonts }
+    private fun stale() = line?.multiParagraph?.intrinsics?.hasStaleResolvedFonts != false
+
+    private fun free(): TextLayoutResult = line?.takeIf { !stale() }
         ?: measurer.measure(text, style, skipCache = true).also { line = it; width = -1 }
 
     /** What a Text of them asks for when nothing limits it. */
@@ -53,16 +55,21 @@ internal class CellWords(val text: AnnotatedString, private val style: TextStyle
 
     /** Lays them out in a column [w] wide and says how high they are. */
     fun fit(w: Int): Int {
-        val free = free()
-        laid?.let { if (w == width) return it.size.height }
+        laid?.let { if (w == width && !stale()) return it.size.height }
+        val l = within(w)
         width = w
-        // One line that fits only has to be moved to its side when drawn.
-        val moved = free.lineCount == 1 && natural <= w
-        side = if (moved) side(w, free.multiParagraph.getLineWidth(0).toInt()) else 0
-        val l = if (moved) free else measurer.measure(text, style.copy(textAlign = align), constraints = Constraints.fixedWidth(w), skipCache = true)
+        side = side(l, w)
         laid = l
         return l.size.height
     }
+
+    /** The words in a column [w] wide. One line that fits is the one laid out
+     *  free, and only has to be moved to its [side] when drawn. */
+    fun within(w: Int): TextLayoutResult = free().takeIf { it.lineCount == 1 && natural <= w }
+        ?: measurer.measure(text, style.copy(textAlign = align), constraints = Constraints.fixedWidth(w), skipCache = true)
+
+    /** How far into a column [w] wide the words of [l] start. */
+    fun side(l: TextLayoutResult, w: Int): Int = if (l === line) side(w, l.multiParagraph.getLineWidth(0).toInt()) else 0
 
     /** Where the platform would start the line had it aligned it itself: on whole pixels. */
     private fun side(w: Int, line: Int): Int = when (align) {

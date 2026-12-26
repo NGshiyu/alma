@@ -512,10 +512,12 @@ internal class SourceBlock(val id: Int, val rows: Int, val numbers: String, val 
         const val WRAP = '\u2063'
         /** After a block's last row, when the line ends there. */
         const val LINE = '\u2064'
+        /** After a table's cell that isn't its row's last. */
+        const val CELL = '\u2062'
 
         /** The file's own lines out of rows picked from blocks: a selection joins its texts with nothing between. */
         fun copied(rows: String): String =
-            rows.removeSuffix("$LINE").replace("$WRAP\n", "").replace("$WRAP", "").replace(LINE, '\n')
+            (if (rows.endsWith(LINE) || rows.endsWith(CELL)) rows.dropLast(1) else rows).replace("$WRAP\n", "").replace("$WRAP", "").replace(LINE, '\n').replace(CELL, '\t')
     }
 }
 

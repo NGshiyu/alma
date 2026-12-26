@@ -979,16 +979,16 @@ private class InlineNeeds {
 }
 
 @Composable
-internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Modifier, align: TextAlign? = null, fit: FitText? = null) {
+internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Modifier, align: TextAlign? = null, fit: FitText? = null, end: String = "") {
     val accent = Theme.accent
     val code = Theme.Surface.inlineCode
     // Each web link gets its site's favicon in front (WebLinks), once fetched.
     val version = Favicons.version.intValue
     val needs = remember(node, version) { InlineNeeds() }
-    val s = remember(node, accent, code, version) {
+    val s = remember(node, accent, code, version, end) {
         needs.hosts.clear()
         needs.math.clear()
-        buildAnnotatedString { inlines(node, accent, code, needs) }.untrackedCjk()
+        buildAnnotatedString { inlines(node, accent, code, needs) }.endedBy(end).untrackedCjk()
     }
     LoadFavicons(needs.hosts)
     val density = LocalDensity.current
