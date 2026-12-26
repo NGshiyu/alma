@@ -236,13 +236,15 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				close()
 			}
 			// Alma's card shows Alma's name, not the chat's: nothing there to rename.
-			if !a.persThread(t.ID) && item("rename", luPencil, p.Foreground, i18n.T("sidebar.contextMenu.rename", "Rename"), p.Foreground) {
+			// A bot's own chat goes by the bot's (Edit Bot… changes it).
+			botNamed := a.botTitled(t.ID) != nil
+			if !a.persThread(t.ID) && !botNamed && item("rename", luPencil, p.Foreground, i18n.T("sidebar.contextMenu.rename", "Rename"), p.Foreground) {
 				a.renaming, a.renameText = t.ID, sbTitle(t)
 				close()
 			}
 			// Named by the model from what the chat says, beside Rename
 			// rather than under More (Discord: lxcontract).
-			if !sbIsCron(t) && item("regen-title", ux23ISparkles, p.Foreground, i18n.T("sidebar.contextMenu.regenerateTitle", "Regenerate title"), p.Foreground) {
+			if !sbIsCron(t) && !botNamed && item("regen-title", ux23ISparkles, p.Foreground, i18n.T("sidebar.contextMenu.regenerateTitle", "Regenerate title"), p.Foreground) {
 				a.ux23RegenTitle(t.ID) // ux23_title.go
 				close()
 			}

@@ -89,9 +89,13 @@ final class BotsModel {
     /// Those read as a messenger (BotIMStream), not as an agent's work log.
     func imKind(for threadId: String) -> BotIMKind? {
         if rooms.contains(where: { $0.threadId == threadId }) { return .room }
-        // The default bot's chat is Alma's own conversation, not a bot DM.
-        if bots.contains(where: { !$0.isDefault && $0.dmThreadId == threadId }) { return .dm }
-        return nil
+        return dmBot(for: threadId) == nil ? nil : .dm
+    }
+
+    /// The bot whose own 1:1 chat this thread is. The default bot's is Alma's
+    /// own conversation, not a bot DM.
+    func dmBot(for threadId: String) -> BotProfile? {
+        bots.first { !$0.isDefault && $0.dmThreadId == threadId }
     }
 
     /// Who in a room is thinking now, longest first: what the newest

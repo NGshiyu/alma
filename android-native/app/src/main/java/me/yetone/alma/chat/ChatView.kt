@@ -302,7 +302,8 @@ fun ChatView(
     // The chat's own actions: held on the title, and in the composer's More
     // (which has the model beside it, so not Change Model).
     fun chatMenu(showsModel: Boolean): List<MenuItem> = buildList {
-        add(MenuItem("Rename", "pencil", enabled = app.status.isOnline && model.thread != null) {
+        // A bot's chat goes by the bot's name, changed on the bot's page.
+        if (app.bots.dmBot(model.threadId)?.isDefault != false) add(MenuItem("Rename", "pencil", enabled = app.status.isOnline && model.thread != null) {
             rename = RenameDraft.begin(model.threadId, model.title)
         })
         if (showsModel) add(MenuItem("Change Model", "cpu") { showModelPicker = true })
@@ -448,6 +449,9 @@ fun ChatView(
     // speaking capsule over the composer is its one status line.
     val botRoom = app.bots.room(model.threadId)
     val imChat = !personalChat && (botRoom != null || app.bots.dmBot(model.threadId) != null)
+    // The bot whose own chat this is: its face and name are the title.
+    // The default bot's is Alma's conversation.
+    val titleBot = if (personalChat) null else app.bots.dmBot(model.threadId)?.takeIf { !it.isDefault }
     // A messenger's bubbles and her stamps are made from the words; elsewhere
     // the page only follows which rows there are, and the last row reads its
     // own words (postmortem 436).
@@ -1505,7 +1509,7 @@ fun ChatView(
                         // lives, what answers, and whether it is pinned.
                         val maxW = if (paneWidth > 0) max(140f, paneWidth - 176f).dp else 240.dp
                         TitleCapsule(
-                            ChatThread.displayTitle(model.title), maxW,
+                            titleBot?.name ?: ChatThread.displayTitle(model.title), maxW,
                             Modifier.pointerInput(Unit) {
                                 detectTapGestures(onLongPress = {
                                     Haptics.impact(Haptics.Impact.Medium)
@@ -1513,6 +1517,17 @@ fun ChatView(
                                 })
                             },
                             marquee = true,
+                            face = titleBot?.let { bot ->
+                                {
+                                    // At rest whatever the bot is doing: the capsule over
+                                    // the composer says that, and dots pulsing here would
+                                    // redraw the glass for a whole turn.
+                                    me.yetone.alma.personal.BotAvatarCircle(
+                                        avatar = bot.avatar, colorHex = bot.color, size = me.yetone.alma.design.TITLE_FACE, seed = bot.slug,
+                                        mood = if (bot.enabled) me.yetone.alma.personal.BotMood.IDLE else me.yetone.alma.personal.BotMood.SLEEP,
+                                    )
+                                }
+                            },
                         ) {
                             val thread = model.thread
                             val project = thread?.let { me.yetone.alma.threads.ThreadGrouping.project(it, app.workspaces) }

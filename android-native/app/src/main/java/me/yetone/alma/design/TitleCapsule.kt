@@ -1,6 +1,7 @@
 package me.yetone.alma.design
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -57,6 +58,8 @@ fun TitleCapsule(
     modifier: Modifier = Modifier,
     chevron: Boolean = false,
     marquee: Boolean = false,
+    /** A bot's own chat: its face ([TITLE_FACE]) before its name, as a messenger's header. */
+    face: (@Composable () -> Unit)? = null,
     meta: @Composable RowScope.() -> Unit,
 ) {
     Column(
@@ -65,11 +68,13 @@ fun TitleCapsule(
         modifier.widthIn(max = maxWidth)
             .heightIn(min = 44.dp)
             .floatingChrome(CircleShape)
-            .padding(horizontal = 14.dp),
+            // A face sits as far from the glass's end as from its top.
+            .padding(start = if (face != null) (44.dp - TITLE_FACE) / 2 else 14.dp, end = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (face != null) Box(Modifier.padding(end = 4.dp)) { face() }
             // marquee: the title alone, running right to left when it
             // doesn't fit (Discord: Alex); still under Reduce Motion.
             val run = if (marquee && !LocalReduceMotion.current) {
@@ -83,6 +88,9 @@ fun TitleCapsule(
         }
     }
 }
+
+/** A bot's face in the capsule. */
+internal val TITLE_FACE = 26.dp
 
 /** Laps a title that doesn't fit makes each time its page is shown. */
 internal const val TITLE_LAPS = 2

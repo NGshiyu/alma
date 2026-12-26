@@ -74,6 +74,26 @@ func (a *App) botDMFor(threadID string) *api.BotProfile {
 	return nil
 }
 
+// botTitled is the bot whose own 1:1 chat this thread is: its title is the
+// bot's face and name. The default bot's chat is Alma's own conversation,
+// which goes by hers.
+func (a *App) botTitled(threadID string) *api.BotProfile {
+	if b := a.botDMFor(threadID); b != nil && !b.IsDefault {
+		return b
+	}
+	return nil
+}
+
+// botTitleFace is a bot's face beside its name in a title. At rest whatever
+// the bot is doing: its row in the sidebar and the chat itself say that.
+func botTitleFace(c *ui.Context, p *theme.Palette, bot *api.BotProfile, size float32, slot string) ui.Element {
+	mood := botMoodIdle
+	if !bot.Enabled {
+		mood = botMoodSleep
+	}
+	return botAvatarLive(c.Key("title-face"), p, bot.Avatar, bot.Color, bot.Slug, size, mood, slot, true)
+}
+
 // botIMSender is who a row of the stream belongs to.
 type botIMSender struct {
 	key    string // identity: rows of one sender in one group
