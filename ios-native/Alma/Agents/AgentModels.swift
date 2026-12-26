@@ -1109,6 +1109,8 @@ struct HerdrChatItem: Identifiable, Hashable, Sendable {
     var from: String?
     /// `teammate`: the sender's one-line summary, if any.
     var summary: String?
+    /// `recap`, when Alma made it: what the user first asked of the session.
+    var ask: String?
     var images: [HerdrImage]
     var tool: HerdrToolCall?
     /// A message the user sent while the agent was working, which it took

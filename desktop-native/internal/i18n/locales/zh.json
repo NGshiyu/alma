@@ -7429,6 +7429,7 @@
             "sentWhileWorking": "在工作中发送",
             "quote": "引用",
             "recap": "回顾",
+            "recapAsk": "原始需求：{{ask}}",
             "teammateMessage": "来自 @{{name}} 的消息",
             "thinking": "思考",
             "thought": "已思考",

@@ -80,7 +80,7 @@ fun AgentChatItemView(item: HerdrChatItem, run: Int = 1) {
             if (ask != null) me.yetone.alma.chat.AnsweredQuestionCard(ask) else AgentToolCard(tool)
         }
         HerdrChatItem.Kind.Notice -> NoticeView(item, run)
-        HerdrChatItem.Kind.Recap -> RecapView(item.text ?: "")
+        HerdrChatItem.Kind.Recap -> RecapView(item.text ?: "", item.ask)
         HerdrChatItem.Kind.Teammate -> TeammateView(item)
     }
 }
@@ -1347,9 +1347,10 @@ private fun CommandRerunLine(command: SlashCommand, run: Int, time: java.time.In
     }
 }
 
-/** Claude Code's recap of an idle session: where things stand and what's next. */
+/** A recap of an idle session: what the user first asked (when Alma made it;
+ *  someone back after days may not remember), where things stand and what's next. */
 @Composable
-private fun RecapView(text: String) {
+private fun RecapView(text: String, ask: String?) {
     Column(
         Modifier.fillMaxWidth()
             .background(Theme.Surface.code, RoundedCornerShape(14.dp))
@@ -1360,6 +1361,7 @@ private fun RecapView(text: String) {
             Sym("clock.arrow.circlepath", IosFont.caption.medium, Theme.Text.secondary)
             T("Recap", IosFont.caption.medium, Theme.Text.secondary)
         }
+        if (ask != null) T("Original request: $ask", IosFont.subheadline, Theme.Text.secondary, Modifier.padding(bottom = 2.dp))
         MarkdownText(text.trim())
     }
 }

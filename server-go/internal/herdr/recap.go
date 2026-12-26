@@ -5,9 +5,11 @@ package herdr
 // one of its own (kind recap) when its user returns to the terminal; from
 // Alma the user never does, and the other agents have none. So when a chat
 // comes into view and its agent has been quiet a while, the tool model sums
-// up the latest turns in a sentence or two. A recap is kept beside the
-// transcript, never in it: it hangs after the chat item that was the last
-// one when it was written.
+// up the latest turns in a sentence or two, and says what the user asked for
+// in the first place, read from how the session began: back after a while,
+// they may not know any more what this one was for. A recap is kept beside
+// the transcript, never in it: it hangs after the chat item that was the
+// last one when it was written.
 
 import (
 	"crypto/sha1"
@@ -35,21 +37,34 @@ const (
 	RecapAwayMS = 5 * 60_000
 	// RecapTailItems is RECAP_TAIL_ITEMS: items read from the end of a
 	// transcript to write a recap from.
-	RecapTailItems     = 160
+	RecapTailItems = 160
+	// RecapHeadItems is RECAP_HEAD_ITEMS: items read from the start of a
+	// transcript to say what the session is for.
+	RecapHeadItems = 40
+	// RecapHeadBytes is RECAP_HEAD_BYTES: how far into a file they are
+	// looked for. A session often opens with a screenshot, which is in its
+	// first line.
+	RecapHeadBytes     = 16 * 1024 * 1024
 	recapTimeoutMS     = 45_000
 	recapLookbackTurns = 6
 	recapInputChars    = 12_000
+	recapOpeningChars  = 4_000
+	recapOpeningAsks   = 3
+	recapOpeningTexts  = 4
+	recapAskChars      = 200
 	recapPerSession    = 20
 	recapSessions      = 400
 	recapSaveDelayMS   = 1_000
 )
 
 // RecapSystem is RECAP_SYSTEM, the tool model's instructions.
-const RecapSystem = `You write the recap a coding agent shows its user when they come back to an idle session.
-Speak as the agent, in the first person. One or two short sentences, at most about 40 words (about 80 characters in Chinese or Japanese): where things stand — what was done or found — then what comes next, or what you are waiting on from the user.
+const RecapSystem = `You write the recap a coding agent shows its user when they come back to an idle session. They may have been away for hours, with other sessions open, and no longer know what this one was for.
+Answer with exactly two lines:
+Ask: what the user originally asked for in this session, taken from how the session began. One short phrase, at most about 20 words (about 40 characters in Chinese or Japanese), that names the concrete problem or thing wanted, the way the user would put it. If they opened with only a picture or a file, say what it turned out to be about, without mentioning the picture. If they have since moved on to different work, add that after a semicolon; the original ask stays first. No progress or results here.
+Recap: one or two short sentences, at most about 40 words (about 80 characters in Chinese or Japanese), speaking as the agent in the first person: where things stand — what was done or found — then what comes next, or what you are waiting on from the user. Don't repeat the ask.
 Use only what the conversation says; never invent progress, files or results. If the last turn failed or stopped, say so.
-Plain text: no markdown, no lists, no heading, no lead-in like "Recap:".
-Write in the language the user writes in.`
+Plain text: no markdown, no lists, no heading, nothing before or after the two lines.
+Keep the labels "Ask:" and "Recap:" as they are; write everything after them in the language the user writes in.`
 
 // Recap is HerdrRecap.
 type Recap struct {
@@ -57,11 +72,19 @@ type Recap struct {
 	Text  string
 	Time  string // when it was written (ISO)
 	After string // the chat item it follows
+	// Ask is what the user first asked for in the session, "" when nothing
+	// says; HasAsk is false for a recap written before this was kept (undefined).
+	Ask    string
+	HasAsk bool
 }
 
 // JS is the recap as the routes answer it.
 func (r Recap) JS() *jsonx.Object {
-	return obj("id", r.ID, "text", r.Text, "time", r.Time, "after", r.After)
+	o := obj("id", r.ID, "text", r.Text, "time", r.Time, "after", r.After)
+	if r.HasAsk {
+		o.Set("ask", r.Ask)
+	}
+	return o
 }
 
 // RecapPlan is planRecap's answer: Due with After and Conversation, or not
@@ -119,7 +142,9 @@ func PlanRecap(items []*herdrtranscript.Item, o RecapPlanOptions) RecapPlan {
 	if quietSince != 0 && o.Now-quietSince < RecapAwayMS {
 		return no("recent")
 	}
-	if o.Prev != nil && o.Prev.After == last.ID {
+	// One written before recaps said what the session is for is written again.
+	askless := o.Prev != nil && o.Prev.After == last.ID && !o.Prev.HasAsk
+	if o.Prev != nil && o.Prev.After == last.ID && !askless {
 		return no("nothing_new")
 	}
 	// Claude Code's own recap already says it.
@@ -145,7 +170,7 @@ func PlanRecap(items []*herdrtranscript.Item, o RecapPlanOptions) RecapPlan {
 			}
 		}
 	}
-	news := false
+	news := askless
 	for _, it := range live[prevAt+1:] {
 		if (it.Kind == "assistant" && recapSaid(it)) || it.Kind == "tool" {
 			news = true
@@ -168,7 +193,11 @@ func PlanRecap(items []*herdrtranscript.Item, o RecapPlanOptions) RecapPlan {
 	if asks < 2 && tools < 1 {
 		return no("nothing_new")
 	}
-	return RecapPlan{Due: true, After: last.ID, Conversation: RecapConversation(live, o.Prev)}
+	prev := o.Prev
+	if askless {
+		prev = nil
+	}
+	return RecapPlan{Due: true, After: last.ID, Conversation: RecapConversation(live, prev)}
 }
 
 var (
@@ -277,6 +306,103 @@ func RecapConversation(items []*herdrtranscript.Item, prev *Recap) string {
 	return text
 }
 
+var recapTaskCommand = lazyre.New(`^/[^` + jsSpace + `]+[` + jsSpace + `]+[^` + jsSpace + `]`)
+
+// recapOpensWith is opensWith: a message the session can begin with, being
+// words, a picture, or a command with its task (`/loop 30m check the deploy`).
+func recapOpensWith(it *herdrtranscript.Item) bool {
+	if it.Kind == "notice" {
+		return it.Command == "input" && recapTaskCommand.MatchString(jsonx.TrimJS(it.Text))
+	}
+	return it.Kind == "user" && (recapSaid(it) || len(it.Images) > 0) && !IsAlmaNote(it.Text)
+}
+
+// RecapOpening is recapOpening: how the session began, from its first items
+// (what the user asked for and the agent's first words back), and asked, the
+// first message that names something, as the user wrote it.
+func RecapOpening(head []*herdrtranscript.Item) (text, asked string) {
+	var lines []string
+	asks, replies := 0, 0
+	skipping := false
+	for _, it := range head {
+		if it == nil {
+			continue
+		}
+		if it.Kind == "user" && recapSaid(it) {
+			skipping = IsAlmaNote(it.Text)
+		}
+		if skipping {
+			continue
+		}
+		if recapOpensWith(it) {
+			if asks++; asks > recapOpeningAsks {
+				break
+			}
+			words := jsonx.TrimJS(StripUploadPaths(it.Text))
+			if words == "" {
+				words = "(only a picture or a file, no words)"
+			}
+			lines = append(lines, "User: "+recapClip(words, 1_500))
+			if asked == "" && !IsFollowUpAsk(it.Text) {
+				asked = words
+			}
+		} else if asks > 0 && it.Kind == "assistant" && recapSaid(it) && replies < recapOpeningTexts {
+			replies++
+			lines = append(lines, "Agent: "+recapClip(it.Text, 600))
+		}
+	}
+	return recapClip(strings.Join(lines, "\n\n"), recapOpeningChars), asked
+}
+
+var (
+	recapAskMarks   = lazyre.New("[*`#]+")
+	recapOneLiner   = lazyre.New(`([^\n])[ \t]+(Recap[ \t]*[:：])`)
+	recapAskLabel   = lazyre.New(`(?i)^[` + jsSpace + `]*(?:(?:original )?(?:ask|request)|(?:原始)?(?:需求|请求)|(?:元の)?依頼|(?:исходный )?запрос)[` + jsSpace + `]*[:：][` + jsSpace + `]*`)
+	recapTextLabel  = lazyre.New(`(?i)^[` + jsSpace + `]*(?:recap|summary|回顾|总结|概要|振り返り|сводка)[` + jsSpace + `]*[:：][` + jsSpace + `]*`)
+	recapNoAskWords = lazyre.New(`(?i)^[` + jsSpace + `("'（]*(?:none|n/?a|unknown|unclear|not (?:stated|specified|clear)|无|没有|未知|不明|不明确|なし|нет|-+|—+)[` + jsSpace + `)"'）.。]*$`)
+)
+
+// ReadRecap is readRecap: a model's answer taken apart, what was asked for
+// ("" for none) and the recap; text is "" without a recap.
+func ReadRecap(raw string) (ask, text string) {
+	marked := recapAskMarks.ReplaceAllString(raw, "")
+	// Both on one line.
+	if m := recapOneLiner.FindStringSubmatchIndex(marked); m != nil {
+		marked = marked[:m[3]] + "\n" + marked[m[4]:]
+	}
+	lines := strings.Split(marked, "\n")
+	at, recapAt := -1, -1
+	for i, l := range lines {
+		if at < 0 && recapAskLabel.MatchString(l) {
+			at = i
+		}
+		if recapAt < 0 && recapTextLabel.MatchString(l) {
+			recapAt = i
+		}
+	}
+	// Not the two lines asked for: all of it is the recap.
+	if at < 0 || recapAt >= 0 && recapAt < at {
+		return "", CleanRecap(raw)
+	}
+	// Without its label, the recap is what follows the ask's own line.
+	from := recapAt
+	if recapAt < 0 {
+		from = at + 1
+	}
+	if text = CleanRecap(strings.Join(lines[from:], "\n")); text == "" {
+		return "", ""
+	}
+	ask = recapAskLabel.ReplaceAllString(strings.Join(lines[at:from], " "), "")
+	ask = jsonx.TrimJS(recapSpaces.ReplaceAllString(recapTags.ReplaceAllString(ask, " "), " "))
+	if ask == "" || recapNoAskWords.MatchString(ask) {
+		return "", text
+	}
+	if chars := []rune(ask); len(chars) > recapAskChars {
+		ask = strings.TrimRightFunc(string(chars[:recapAskChars]), jsonx.IsJSSpace) + "…"
+	}
+	return ask, text
+}
+
 // CleanRecap is cleanRecap: a model's answer as a recap, one paragraph
 // with no label, or "" for none.
 func CleanRecap(raw string) string {
@@ -290,7 +416,8 @@ func CleanRecap(raw string) string {
 	return t
 }
 
-// RecapWriter is RecapWriter: writes a recap from the conversation's text,
+// RecapWriter is RecapWriter: writes a recap from the conversation's text
+// (RecapSystem's two lines),
 // "" when it can't.
 type RecapWriter func(conversation string) (string, error)
 
@@ -360,8 +487,10 @@ func (x *Recaps) Of(session string) []Recap {
 }
 
 // Ensure is ensure: writes the session's recap when one is due; one at a
-// time per session, so two clients opening the chat get the same one.
-func (x *Recaps) Ensure(session string, items []*herdrtranscript.Item, now, lastActivity float64, status string) RecapResult {
+// time per session, so two clients opening the chat get the same one. head
+// (nil: items) reads the session's first items, asked for only when one is
+// written.
+func (x *Recaps) Ensure(session string, items []*herdrtranscript.Item, now, lastActivity float64, status string, head func() []*herdrtranscript.Item) RecapResult {
 	x.mu.Lock()
 	if job := x.writing[session]; job != nil {
 		job.waiters++
@@ -386,7 +515,11 @@ func (x *Recaps) Ensure(session string, items []*herdrtranscript.Item, now, last
 	job := &recapJob{done: make(chan struct{})}
 	x.writing[session] = job
 	x.mu.Unlock()
-	job.res = x.run(session, plan.After, plan.Conversation)
+	first := items
+	if head != nil {
+		first = head()
+	}
+	job.res = x.run(session, plan.After, plan.Conversation, first)
 	x.mu.Lock()
 	delete(x.writing, session)
 	x.mu.Unlock()
@@ -394,17 +527,23 @@ func (x *Recaps) Ensure(session string, items []*herdrtranscript.Item, now, last
 	return job.res
 }
 
-func (x *Recaps) run(session, after, conversation string) RecapResult {
+func (x *Recaps) run(session, after, latest string, head []*herdrtranscript.Item) RecapResult {
+	opening, asked := RecapOpening(head)
+	conversation := latest
+	if opening != "" {
+		conversation = "How the session began:\n\n" + opening + "\n\n----\n\nThe latest turns:\n\n" + latest
+	}
 	type answer struct {
-		text string
-		err  error
+		ask, text string
+		err       error
 	}
 	got := make(chan answer, 1)
 	go func() {
 		raw, err := x.o.Write(conversation)
-		got <- answer{CleanRecap(raw), err}
+		ask, text := ReadRecap(raw)
+		got <- answer{ask, text, err}
 	}()
-	text := ""
+	ask, text := "", ""
 	timer := time.NewTimer(time.Duration(x.o.TimeoutMS * float64(time.Millisecond)))
 	select {
 	case a := <-got:
@@ -412,12 +551,17 @@ func (x *Recaps) run(session, after, conversation string) RecapResult {
 		if a.err != nil {
 			x.warn("[herdr] writing a recap failed: %v", a.err)
 		} else {
-			text = a.text
+			ask, text = a.ask, a.text
 		}
 	case <-timer.C:
 	}
 	if text == "" {
 		return RecapResult{Reason: "failed"}
+	}
+	// A model that left it out, or wrote one that has nothing to do with the
+	// chat: the user's own words.
+	if ask = Grounded(ask, conversation); ask == "" {
+		ask = AskTitle(asked)
 	}
 	sum := sha1.Sum([]byte(session + "\x00" + after))
 	recap := Recap{
@@ -425,6 +569,7 @@ func (x *Recaps) run(session, after, conversation string) RecapResult {
 		Text:  text,
 		Time:  time.UnixMilli(int64(x.o.Now())).UTC().Format("2006-01-02T15:04:05.000Z"),
 		After: after,
+		Ask:   ask, HasAsk: true,
 	}
 	x.mu.Lock()
 	var list []Recap
@@ -486,7 +631,8 @@ func (x *Recaps) load() {
 			at, ok3 := o.Val("time").(string)
 			after, ok4 := o.Val("after").(string)
 			if ok1 && ok2 && ok3 && ok4 {
-				list = append(list, Recap{ID: id, Text: text, Time: at, After: after})
+				ask, has := o.Val("ask").(string)
+				list = append(list, Recap{ID: id, Text: text, Time: at, After: after, Ask: ask, HasAsk: has})
 			}
 		}
 		if len(list) == 0 {
@@ -597,7 +743,15 @@ func (r *Runtime) RecapsFor(pane string, write bool) (out *jsonx.Object, code st
 			status = jsonx.ToString(v)
 		}
 	}
-	done := r.Recaps.Ensure(session, page.Items, r.o.Now(), lastActivity, status)
+	// What the session is for is in its first messages, long gone from the tail.
+	head := func() []*herdrtranscript.Item {
+		first, err := t.ReadHeadMax(RecapHeadItems, RecapHeadBytes)
+		if err != nil {
+			return page.Items
+		}
+		return first
+	}
+	done := r.Recaps.Ensure(session, page.Items, r.o.Now(), lastActivity, status, head)
 	out = obj("session_id", session, "recaps", recapsJS(r.Recaps.Of(session)), "made", done.Made)
 	if done.Reason != "" {
 		out.Set("reason", done.Reason)

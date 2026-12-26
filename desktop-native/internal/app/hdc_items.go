@@ -561,7 +561,7 @@ func (a *App) hdcItemView(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 			a.hdcNotice(c, p, ps, it)
 		}
 	case herdr.KindRecap:
-		a.hdcRecap(c, p, it.Text)
+		a.hdcRecap(c, p, it.Text, it.Ask)
 	case herdr.KindTeammate:
 		a.hdcTeammate(c, p, ps, it)
 	}
@@ -1202,14 +1202,19 @@ func hdcCommandOutput(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.
 	})
 }
 
-func (a *App) hdcRecap(c *ui.Context, p *theme.Palette, text string) {
+func (a *App) hdcRecap(c *ui.Context, p *theme.Palette, text, ask string) {
 	md := a.hdcMarkdown(p)
 	ui.Column(c.Key("recap")).FillWidth().Radius(radiusXl).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Padding(8.125, 11.375).Children(func() {
 		ui.Row(c).Gap(4.875).AlignItems(ui.Center).Margin(0, 0, 3.25, 0).Children(func() {
 			ui.Icon(c, hdciHistory).Size(11.375, 11.375).TextColor(p.MutedForeground)
 			ui.Text(c, i18n.T("herdr.chat.recap", "Recap")).FontSize(11).FontWeight(500).TextColor(p.MutedForeground)
 		})
-		ui.Column(c).Selectable().Children(func() { markdown.View(c, strings.TrimSpace(text), &md.note) })
+		ui.Column(c).Selectable().Children(func() {
+			if ask != "" {
+				ui.Text(c, i18n.T("herdr.chat.recapAsk", "Original request: {{ask}}", "ask", ask)).FontSize(12.5).LineHeight(1.55).TextColor(p.MutedForeground).TextAlign(ui.Start).FillWidth().Margin(0, 0, 4.875, 0)
+			}
+			markdown.View(c, strings.TrimSpace(text), &md.note)
+		})
 	})
 }
 

@@ -895,6 +895,8 @@ data class HerdrChatItem(
     /** `notice`: "input" for a slash command the person ran, "output" for
      *  what it printed. */
     val command: String? = null,
+    /** `recap`, when Alma made it: what the user first asked of the session. */
+    val ask: String? = null,
 ) {
     /** `Recap`: Claude Code's summary of where an idle session stands.
      *  `Teammate`: a message an agent-teams teammate sent to this (lead) session. */

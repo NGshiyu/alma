@@ -247,6 +247,7 @@ internal object DevHerdrFixture {
         "recaps" to JsonValue.Arr(listOf(
             JsonValue.of(
                 "id" to "rc1", "time" to Instant.now().minusSeconds(60).toString(), "after" to "r11a",
+                "ask" to "Find out why the git hook burns CPU while idle; later, fix the flaky watcher test too",
                 "text" to "Cutting the hook's idle CPU from 10–20% toward 5%. The daemon now polls less and caches git status between polls; the flaky watcher test is fixed and pushed. Next: profile the fsevents watcher again, since Activity Monitor still shows spikes.",
             ),
         )),

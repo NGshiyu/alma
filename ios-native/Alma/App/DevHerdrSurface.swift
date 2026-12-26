@@ -579,6 +579,7 @@ enum DevHerdrFixture {
             ["id": "r1", "time": iso(700), "after": "c0r",
              "text": "Raised the iOS deployment target to 17 in `project.yml` and removed the iOS 16 checks it made dead. Next: the CI archive that started failing after the bump."],
             ["id": "r2", "time": iso(1), "after": "c4",
+             "ask": "Raise the deployment target to iOS 17; later, get the failing CI archive to build again",
              "text": "**Goal:** get the iOS archive building on CI again after the move to iOS 17.\n\nThe vendored SQLite framework only had an iOS 15 slice, so the linker skipped it. The agent is rebuilding it for every slice; once that finishes, run the archive again to confirm."],
         ]
     }

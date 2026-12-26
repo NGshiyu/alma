@@ -7495,6 +7495,7 @@
             "sentWhileWorking": "Отправлено во время работы",
             "quote": "Цитата",
             "recap": "Сводка",
+            "recapAsk": "Исходный запрос: {{ask}}",
             "teammateMessage": "Сообщение от @{{name}}",
             "thinking": "Думает",
             "thought": "Размышление",

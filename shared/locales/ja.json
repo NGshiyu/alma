@@ -7380,6 +7380,7 @@
             "sentWhileWorking": "作業中に送信",
             "quote": "引用",
             "recap": "振り返り",
+            "recapAsk": "元の依頼：{{ask}}",
             "teammateMessage": "@{{name}} からのメッセージ",
             "thinking": "思考",
             "thought": "思考済み",

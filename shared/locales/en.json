@@ -7445,6 +7445,7 @@
             "sentWhileWorking": "Sent while working",
             "quote": "Quote",
             "recap": "Recap",
+            "recapAsk": "Original request: {{ask}}",
             "teammateMessage": "Message from @{{name}}",
             "thinking": "Thinking",
             "thought": "Thought",

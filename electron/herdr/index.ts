@@ -87,7 +87,7 @@ import {
 } from './pane-health';
 import { OngoingScan, agyLoop, agyScreenCrons, ongoingKind, piGoalBetweenRounds, PI_GOAL_GAP_MS, type OngoingDetail, type OngoingLoop } from './keep-going';
 import { HerdrReplies, type RepliesWriter } from './replies';
-import { HerdrRecaps, RECAP_TAIL_ITEMS, type HerdrRecap, type RecapSkip, type RecapWriter } from './recap';
+import { HerdrRecaps, RECAP_HEAD_BYTES, RECAP_HEAD_ITEMS, RECAP_TAIL_ITEMS, type HerdrRecap, type RecapSkip, type RecapWriter } from './recap';
 import { checkpointFor, HerdrCheckpoints, type CheckpointChanges } from './checkpoints';
 import { agyRewindKeys, agyRowMatches, agySelectedRow, checkpointWindow, chatTurns, forkClaude, forkCodex, forkPi, forkPiTail, rewindPoints, type RewindMode, type RewindPoint } from './rewind';
 import { legacyCount, migrate, migrationPlan, settledPlan, type MigrateDeps, type MigrateSkipped, type MigrateState, type MoveWorkspace } from './migrate';
@@ -1989,7 +1989,9 @@ export class HerdrService {
             /* a transcript that isn't one file: its items' times say it */
         }
         const items = found.transcript.readBefore(-1, RECAP_TAIL_ITEMS).items;
-        const done = await this.recaps.ensure(session, items, { now: Date.now(), lastActivity, status: this.paneStatus(paneId) });
+        // What the session is for is in its first messages, long gone from the tail.
+        const head = () => found.transcript.readHead(RECAP_HEAD_ITEMS, RECAP_HEAD_BYTES);
+        const done = await this.recaps.ensure(session, items, { now: Date.now(), lastActivity, status: this.paneStatus(paneId), head });
         return { session_id: session, recaps: this.recaps.of(session), ...done };
     }
 

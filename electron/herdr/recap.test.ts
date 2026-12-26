@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it, vi } from 'vitest';
-import { cleanRecap, HerdrRecaps, planRecap, recapConversation, RECAP_AWAY_MS, type HerdrRecap } from './recap';
+import { cleanRecap, HerdrRecaps, planRecap, readRecap, recapConversation, recapOpening, RECAP_AWAY_MS, type HerdrRecap } from './recap';
 import type { HerdrChatItem } from './transcript';
 
 const T0 = Date.parse('2026-12-09T10:00:00Z');
@@ -37,7 +37,7 @@ describe('planRecap', () => {
     });
 
     it('writes no second recap for the same spot, and none with nothing new since the last', () => {
-        const prev: HerdrRecap = { id: 'r', text: 'x', time: at(30), after: 'a1' };
+        const prev: HerdrRecap = { id: 'r', text: 'x', time: at(30), after: 'a1', ask: '' };
         expect(planRecap(chat(), { now: later, lastActivity: 0, status: 'idle', prev })).toEqual({ due: false, reason: 'nothing_new' });
         const more = [...chat(), { id: 'u2', kind: 'user', time: at(40), text: 'thanks' } as HerdrChatItem];
         expect(planRecap(more, { now: later, lastActivity: 0, status: 'idle', prev })).toEqual({ due: false, reason: 'nothing_new' });
@@ -45,6 +45,17 @@ describe('planRecap', () => {
         const plan = planRecap(answered, { now: later, lastActivity: 0, status: 'idle', prev });
         expect(plan.due && plan.after).toBe('a2');
         expect(plan.due && plan.conversation.startsWith('Earlier recap: x')).toBe(true);
+    });
+
+    it("writes one from before recaps said what the session is for again, once", () => {
+        const prev: HerdrRecap = { id: 'r', text: 'x', time: at(30), after: 'a1' };
+        const plan = planRecap(chat(), { now: later, lastActivity: 0, status: 'idle', prev });
+        expect(plan.due && plan.after).toBe('a1');
+        expect(plan.due && plan.conversation).not.toContain('Earlier recap');
+        expect(planRecap(chat(), { now: later, lastActivity: 0, status: 'working', prev })).toEqual({ due: false, reason: 'busy' });
+        for (const ask of ['', 'fix the login test']) {
+            expect(planRecap(chat(), { now: later, lastActivity: 0, status: 'idle', prev: { ...prev, ask } })).toEqual({ due: false, reason: 'nothing_new' });
+        }
     });
 
     it("leaves Claude Code's own recap alone", () => {
@@ -84,7 +95,110 @@ describe('cleanRecap', () => {
     });
 });
 
+describe('recapOpening', () => {
+    it('gives the first messages and the first words back, and names the ask', () => {
+        const { text, asked } = recapOpening(chat());
+        expect(text).toBe('User: fix the flaky login test\n\nAgent: The test raced the session cookie; I added a wait and it passes now.');
+        expect(asked).toBe('fix the flaky login test');
+    });
+
+    it('says a session opened with a picture alone, and takes the words that came next', () => {
+        const items: HerdrChatItem[] = [
+            { id: 'u1', kind: 'user', text: '', images: [{ media_type: 'image/png', data: '' } as never] },
+            { id: 'a1', kind: 'assistant', text: 'The page says why the model got worse; I will add that to the routes page.' },
+            { id: 'u2', kind: 'user', text: '继续' },
+            { id: 'u3', kind: 'user', text: '把路由页的说明也改掉' },
+        ];
+        const { text, asked } = recapOpening(items);
+        expect(text).toContain('User: (only a picture or a file, no words)\n\nAgent: The page says why');
+        expect(asked).toBe('把路由页的说明也改掉');
+        expect(recapOpening(items.slice(0, 3)).asked).toBe('');
+    });
+
+    it('stops after three messages, and counts a command with its task as one', () => {
+        const items: HerdrChatItem[] = [
+            { id: 'n0', kind: 'notice', text: '/model', command: 'input' },
+            { id: 'n1', kind: 'notice', text: '/loop 30m check the deploy', command: 'input' },
+            ...['two', 'three', 'four'].map((t, i) => ({ id: `u${i}`, kind: 'user', text: `do ${t} things` }) as HerdrChatItem),
+        ];
+        const { text, asked } = recapOpening(items);
+        expect(text).toBe('User: /loop 30m check the deploy\n\nUser: do two things\n\nUser: do three things');
+        expect(asked).toBe('/loop 30m check the deploy');
+    });
+
+    it("leaves Alma's lead-mode notes and their answers out", () => {
+        const items: HerdrChatItem[] = [
+            { id: 'n1', kind: 'user', text: 'Lead mode is on for this conversation: hand the work out.' },
+            { id: 'a0', kind: 'assistant', text: 'Understood.' },
+            ...chat(),
+        ];
+        expect(recapOpening(items).text.startsWith('User: fix the flaky login test')).toBe(true);
+    });
+});
+
+describe('readRecap', () => {
+    it('takes the two lines apart', () => {
+        expect(readRecap('Ask: fix the flaky login test\nRecap: Fixed; next I will run the full suite.')).toEqual({
+            ask: 'fix the flaky login test',
+            text: 'Fixed; next I will run the full suite.',
+        });
+        expect(readRecap('**Ask:** 路由页说明降智的根源；后来又改了发版脚本\n\n**Recap:** 已随 v0.1.7404 发布。\n你可以更新后确认。')).toEqual({
+            ask: '路由页说明降智的根源；后来又改了发版脚本',
+            text: '已随 v0.1.7404 发布。 你可以更新后确认。',
+        });
+        expect(readRecap('原始需求：修登录测试\n回顾：修好了。')).toEqual({ ask: '修登录测试', text: '修好了。' });
+        expect(readRecap('Ask: fix the login test Recap: Fixed.')).toEqual({ ask: 'fix the login test', text: 'Fixed.' });
+        expect(readRecap('Ask: fix the login test\nFixed; nothing is waiting on you.')).toEqual({
+            ask: 'fix the login test',
+            text: 'Fixed; nothing is waiting on you.',
+        });
+    });
+
+    it('keeps a recap that came without what was asked for', () => {
+        expect(readRecap('Recap: Fixed the test.')).toEqual({ ask: null, text: 'Fixed the test.' });
+        expect(readRecap('Fixed the test. Ask me to ship it.')).toEqual({ ask: null, text: 'Fixed the test. Ask me to ship it.' });
+        for (const none of ['', 'none', 'N/A', '(unknown)', '无', '不明确。', '-']) expect(readRecap(`Ask: ${none}\nRecap: Fixed.`)).toEqual({ ask: null, text: 'Fixed.' });
+        expect(readRecap('Ask: fix the login test')).toBeNull();
+        expect(readRecap('')).toBeNull();
+        expect(readRecap(null)).toBeNull();
+    });
+});
+
 describe('HerdrRecaps', () => {
+    it('keeps what the session was for, read from its first items only when a recap is written', async () => {
+        const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'recaps-')), 'recaps.json');
+        const old: HerdrRecap = { id: 'r', text: 'Fixed.', time: at(30), after: 'a1' };
+        fs.writeFileSync(file, JSON.stringify({ s1: [old] }));
+        const write = vi.fn(async (_: string) => 'Ask: make the signup page load faster\nRecap: Fixed the login test too.' as string | null);
+        const recaps = new HerdrRecaps(write, file);
+        const head = vi.fn((): HerdrChatItem[] => [{ id: 'u0', kind: 'user', text: 'the signup page takes 8 s to load, make it fast' }]);
+        const opts = { now: later, lastActivity: 0, status: 'idle', head };
+        // The one kept from before says nothing of it: written again in its place, and only once.
+        expect(await recaps.ensure('s1', chat(), opts)).toEqual({ made: true });
+        expect(recaps.of('s1')).toHaveLength(1);
+        expect(recaps.of('s1')[0]).toMatchObject({ after: 'a1', ask: 'make the signup page load faster', text: 'Fixed the login test too.' });
+        expect(write.mock.calls[0][0]).toMatch(/^How the session began:\n\nUser: the signup page takes 8 s[^]*----\n\nThe latest turns:\n\nUser: fix the flaky login test/);
+        expect(await recaps.ensure('s1', chat(), opts)).toEqual({ made: false, reason: 'nothing_new' });
+        expect(head).toHaveBeenCalledTimes(1);
+        recaps.save();
+        expect(new HerdrRecaps(null, file).of('s1')).toEqual(recaps.of('s1'));
+    });
+
+    it("falls back to the user's own words, and to none", async () => {
+        const opts = { now: later, lastActivity: 0, status: 'idle' };
+        const plain = new HerdrRecaps(async () => 'Fixed the login test.');
+        await plain.ensure('s', chat(), opts);
+        expect(plain.of('s')[0].ask).toBe('fix the flaky login test');
+        // Words that are nowhere in the chat are not what was asked for.
+        const astray = new HerdrRecaps(async () => 'Ask: 行乐\nRecap: Fixed the login test.');
+        await astray.ensure('s', chat(), opts);
+        expect(astray.of('s')[0].ask).toBe('fix the flaky login test');
+        const wordless = new HerdrRecaps(async () => 'Fixed the login test.');
+        await wordless.ensure('s', chat(), { ...opts, head: () => [] } as never);
+        expect(wordless.of('s')[0].ask).toBe('');
+        expect(await wordless.ensure('s', chat(), opts)).toEqual({ made: false, reason: 'nothing_new' });
+    });
+
     it('writes one recap per spot, shares a running one, and keeps them in a file', async () => {
         const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'recaps-')), 'recaps.json');
         let release!: (s: string) => void;

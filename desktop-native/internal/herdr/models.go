@@ -58,9 +58,11 @@ type ChatItem struct {
 	Text    string
 	From    string
 	Summary string
-	Images  []ChatImage
-	Tool    *ToolCall
-	Queued  bool
+	// Ask: of a recap Alma made, what the user first asked of the session.
+	Ask    string
+	Images []ChatImage
+	Tool   *ToolCall
+	Queued bool
 	// Command: "input" (a slash command the agent ran) or "output".
 	Command string
 	// OnTerminal: an echo the chat put in itself.

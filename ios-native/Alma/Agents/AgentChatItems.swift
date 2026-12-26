@@ -27,7 +27,7 @@ struct AgentChatItemView: View, Equatable {
                 if let ask = tool.askPart { AnsweredQuestionCard(part: ask) } else { AgentToolCard(tool: tool) }
             }
         case .notice: NoticeView(item: item)
-        case .recap: RecapView(text: item.text ?? "")
+        case .recap: RecapView(text: item.text ?? "", ask: item.ask)
         case .teammate: TeammateView(item: item)
         }
     }
@@ -1316,12 +1316,21 @@ private struct CommandRerunLine: View {
 /// Claude Code's recap of an idle session: where things stand and what's next.
 private struct RecapView: View {
     let text: String
+    /// What the user first asked: someone back after days may not remember.
+    var ask: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("Recap", systemImage: "clock.arrow.circlepath")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Theme.Text.secondary)
+            if let ask {
+                Text("Original request: \(ask)")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 2)
+            }
             MarkdownText(text: text.trimmingCharacters(in: .whitespacesAndNewlines))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

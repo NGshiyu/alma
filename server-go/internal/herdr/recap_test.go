@@ -67,7 +67,7 @@ func TestPlanRecap(t *testing.T) {
 		t.Error(got)
 	}
 	// No second recap for the same spot, none with nothing new since.
-	prev := &Recap{ID: "r", Text: "x", Time: recapAt(30), After: "a1"}
+	prev := &Recap{ID: "r", Text: "x", Time: recapAt(30), After: "a1", HasAsk: true}
 	if got := reason(recapChat(), idle(prev)); got != "nothing_new" {
 		t.Error(got)
 	}
@@ -77,6 +77,11 @@ func TestPlanRecap(t *testing.T) {
 	}
 	answered := append(more, &herdrtranscript.Item{ID: "a2", Kind: "assistant", Time: recapAt(41), Text: "Anytime."})
 	if p := PlanRecap(answered, idle(prev)); !p.Due || p.After != "a2" || !strings.HasPrefix(p.Conversation, "Earlier recap: x") {
+		t.Error(p)
+	}
+	// One from before recaps said what the session is for is written again.
+	askless := &Recap{ID: "r", Text: "x", Time: recapAt(30), After: "a1"}
+	if p := PlanRecap(recapChat(), idle(askless)); !p.Due || p.After != "a1" || strings.Contains(p.Conversation, "Earlier recap") {
 		t.Error(p)
 	}
 	// Claude Code's own recap.
@@ -121,6 +126,107 @@ func TestCleanRecap(t *testing.T) {
 	}
 }
 
+func TestRecapOpening(t *testing.T) {
+	text, asked := RecapOpening(recapChat())
+	if text != "User: fix the flaky login test\n\nAgent: The test raced the session cookie; I added a wait and it passes now." || asked != "fix the flaky login test" {
+		t.Error(text, asked)
+	}
+	// A picture alone: the reply says what it was, the next words name the ask.
+	pic := []*herdrtranscript.Item{
+		{ID: "u1", Kind: "user", Images: make([]herdrtranscript.Image, 1)},
+		{ID: "a1", Kind: "assistant", Text: "The page says why the model got worse; I will add that to the routes page."},
+		{ID: "u2", Kind: "user", Text: "继续"},
+		{ID: "u3", Kind: "user", Text: "把路由页的说明也改掉"},
+	}
+	if text, asked := RecapOpening(pic); !strings.Contains(text, "User: (only a picture or a file, no words)\n\nAgent: The page says why") || asked != "把路由页的说明也改掉" {
+		t.Error(text, asked)
+	}
+	// Three messages at most; a command with its task is one.
+	many := []*herdrtranscript.Item{
+		{ID: "n0", Kind: "notice", Text: "/model", Command: "input"},
+		{ID: "n1", Kind: "notice", Text: "/loop 30m check the deploy", Command: "input"},
+		{ID: "u2", Kind: "user", Text: "do two things"},
+		{ID: "u3", Kind: "user", Text: "do three things"},
+		{ID: "u4", Kind: "user", Text: "do four things"},
+	}
+	if text, asked := RecapOpening(many); text != "User: /loop 30m check the deploy\n\nUser: do two things\n\nUser: do three things" || asked != "/loop 30m check the deploy" {
+		t.Error(text, asked)
+	}
+}
+
+func TestReadRecap(t *testing.T) {
+	for raw, want := range map[string][2]string{
+		"Ask: fix the flaky login test\nRecap: Fixed; next I will run the full suite.": {"fix the flaky login test", "Fixed; next I will run the full suite."},
+		"**Ask:** 路由页说明降智的根源；后来又改了发版脚本\n\n**Recap:** 已随 v0.1.7404 发布。\n你可以更新后确认。":      {"路由页说明降智的根源；后来又改了发版脚本", "已随 v0.1.7404 发布。 你可以更新后确认。"},
+		"原始需求：修登录测试\n回顾：修好了。":                                                          {"修登录测试", "修好了。"},
+		"Ask: fix the login test Recap: Fixed.":                                        {"fix the login test", "Fixed."},
+		"Ask: fix the login test\nFixed; nothing is waiting on you.":                   {"fix the login test", "Fixed; nothing is waiting on you."},
+		"Recap: Fixed the test.":             {"", "Fixed the test."},
+		"Fixed the test. Ask me to ship it.": {"", "Fixed the test. Ask me to ship it."},
+		"Ask: (unknown)\nRecap: Fixed.":      {"", "Fixed."},
+		"Ask: 不明确。\nRecap: Fixed.":           {"", "Fixed."},
+		"Ask:\nRecap: Fixed.":                {"", "Fixed."},
+		"Ask: fix the login test":            {"", ""},
+		"":                                   {"", ""},
+	} {
+		if ask, text := ReadRecap(raw); ask != want[0] || text != want[1] {
+			t.Errorf("%q: %q %q, want %q", raw, ask, text, want)
+		}
+	}
+}
+
+// What the session was for is kept with the recap; one from before that is
+// written again in its place, once.
+func TestRecapAsk(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "recaps.json")
+	os.WriteFile(file, []byte(`{"s1":[{"id":"r","text":"Fixed.","time":"2026-12-09T10:30:00.000Z","after":"a1"}]}`), 0o644)
+	var asked []string
+	x := NewRecaps(RecapsOptions{
+		Write: func(c string) (string, error) {
+			asked = append(asked, c)
+			return "Ask: make the signup page load faster\nRecap: Fixed the login test too.", nil
+		},
+		File:  file,
+		Now:   func() float64 { return recapLater },
+		After: func(float64, func()) func() { return func() {} },
+	})
+	heads := 0
+	head := func() []*herdrtranscript.Item {
+		heads++
+		return []*herdrtranscript.Item{{ID: "u0", Kind: "user", Text: "the signup page takes 8 s to load, make it fast"}}
+	}
+	if got := x.Ensure("s1", recapChat(), recapLater, 0, "idle", head); !got.Made {
+		t.Fatal(got)
+	}
+	if got := x.Ensure("s1", recapChat(), recapLater, 0, "idle", head); got.Reason != "nothing_new" || heads != 1 {
+		t.Fatal(got, heads)
+	}
+	list := x.Of("s1")
+	if len(list) != 1 || list[0].Ask != "make the signup page load faster" || list[0].Text != "Fixed the login test too." {
+		t.Fatal(list)
+	}
+	if len(asked) != 1 || !strings.HasPrefix(asked[0], "How the session began:\n\nUser: the signup page takes 8 s") ||
+		!strings.Contains(asked[0], "\n\n----\n\nThe latest turns:\n\nUser: fix the flaky login test") {
+		t.Fatal(asked)
+	}
+	x.Save()
+	if got := NewRecaps(RecapsOptions{File: file}).Of("s1"); len(got) != 1 || got[0] != list[0] {
+		t.Fatal(got)
+	}
+	// The user's own words when the model leaves it out or makes it up; none when there are none.
+	for raw, want := range map[string]string{"Fixed the login test.": "fix the flaky login test", "Ask: 行乐\nRecap: Fixed the login test.": "fix the flaky login test"} {
+		y := NewRecaps(RecapsOptions{Write: func(string) (string, error) { return raw, nil }})
+		if y.Ensure("s", recapChat(), recapLater, 0, "idle", nil); y.Of("s")[0].Ask != want {
+			t.Error(raw, y.Of("s"))
+		}
+	}
+	z := NewRecaps(RecapsOptions{Write: func(string) (string, error) { return "Fixed the login test.", nil }})
+	z.Ensure("s", recapChat(), recapLater, 0, "idle", func() []*herdrtranscript.Item { return nil })
+	if r := z.Of("s")[0]; r.Ask != "" || !r.HasAsk {
+		t.Error(r)
+	}
+}
+
 func TestRecaps(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "recaps.json")
 	release := make(chan string)
@@ -145,7 +251,7 @@ func TestRecaps(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			res[i] = x.Ensure("s1", recapChat(), recapLater, 0, "idle")
+			res[i] = x.Ensure("s1", recapChat(), recapLater, 0, "idle", nil)
 		}()
 		for want := i; waiters() < want || calls.Load() == 0; {
 			time.Sleep(time.Millisecond)
@@ -156,7 +262,7 @@ func TestRecaps(t *testing.T) {
 	if !res[0].Made || !res[1].Made || calls.Load() != 1 {
 		t.Fatal(res, calls.Load())
 	}
-	if got := x.Ensure("s1", recapChat(), recapLater, 0, "idle"); got.Made || got.Reason != "nothing_new" {
+	if got := x.Ensure("s1", recapChat(), recapLater, 0, "idle", nil); got.Made || got.Reason != "nothing_new" {
 		t.Fatal(got)
 	}
 	list := x.Of("s1")
@@ -169,17 +275,17 @@ func TestRecaps(t *testing.T) {
 		t.Fatal(got)
 	}
 	// Why none was made.
-	if got := NewRecaps(RecapsOptions{}).Ensure("s", recapChat(), recapLater, 0, "idle"); got.Reason != "no_model" {
+	if got := NewRecaps(RecapsOptions{}).Ensure("s", recapChat(), recapLater, 0, "idle", nil); got.Reason != "no_model" {
 		t.Error(got)
 	}
 	failing := NewRecaps(RecapsOptions{Write: func(string) (string, error) { return "", errors.New("boom") }, Warn: func(string, ...any) {}})
-	if got := failing.Ensure("s", recapChat(), recapLater, 0, "idle"); got.Reason != "failed" {
+	if got := failing.Ensure("s", recapChat(), recapLater, 0, "idle", nil); got.Reason != "failed" {
 		t.Error(got)
 	}
 	block := make(chan struct{})
 	defer close(block)
 	slow := NewRecaps(RecapsOptions{Write: func(string) (string, error) { <-block; return "x", nil }, TimeoutMS: 10})
-	if got := slow.Ensure("s", recapChat(), recapLater, 0, "idle"); got.Reason != "failed" || len(slow.Of("s")) != 0 {
+	if got := slow.Ensure("s", recapChat(), recapLater, 0, "idle", nil); got.Reason != "failed" || len(slow.Of("s")) != 0 {
 		t.Error(got)
 	}
 }
@@ -223,7 +329,7 @@ func TestRecapRoute(t *testing.T) {
 		Finders:         func(o SessionNamersOptions) SessionNamersOptions { return o },
 		WriteRecap: func(c string) (string, error) {
 			asked = append(asked, c)
-			return "Summary: I fixed login and signup; nothing is waiting on you.", nil
+			return "Ask: fix the login bug\nSummary: I fixed login and signup; nothing is waiting on you.", nil
 		},
 	})
 	r.Calls.Pause = func(int) {}
@@ -242,10 +348,10 @@ func TestRecapRoute(t *testing.T) {
 	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/recap?pane=w1:p1", "", 200), `{"session_id":"`+rtSession+`","recaps":[]}`)
 	id := "recap-" + func() string {
 		x := NewRecaps(RecapsOptions{Write: func(string) (string, error) { return "y", nil }, Now: func() float64 { return 0 }})
-		x.Ensure(rtSession, []*herdrtranscript.Item{{ID: "u", Kind: "user", Text: "a"}, {ID: "t", Kind: "tool", Tool: herdrtranscript.NewTool("name", "x")}, {ID: "a2", Kind: "assistant", Text: "b"}}, 1e13, 0, "idle")
+		x.Ensure(rtSession, []*herdrtranscript.Item{{ID: "u", Kind: "user", Text: "a"}, {ID: "t", Kind: "tool", Tool: herdrtranscript.NewTool("name", "x")}, {ID: "a2", Kind: "assistant", Text: "b"}}, 1e13, 0, "idle", nil)
 		return x.Of(rtSession)[0].ID[len("recap-"):]
 	}()
-	made := `{"session_id":"` + rtSession + `","recaps":[{"id":"` + id + `","text":"I fixed login and signup; nothing is waiting on you.","time":"2027-01-15T08:00:00.000Z","after":"a2"}]`
+	made := `{"session_id":"` + rtSession + `","recaps":[{"id":"` + id + `","text":"I fixed login and signup; nothing is waiting on you.","time":"2027-01-15T08:00:00.000Z","after":"a2","ask":"fix the login bug"}]`
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/recap", `{"pane_id":"w1:p1"}`, 200), made+`,"made":true}`)
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/recap", `{"pane_id":"w1:p1"}`, 200), made+`,"made":false,"reason":"nothing_new"}`)
 	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/recap?pane=w1:p1", "", 200), made+`}`)
@@ -277,6 +383,7 @@ func TestRecapRoute(t *testing.T) {
 		"res.json({ error: { code: 'read_failed', message: err instanceof Error ? err.message : String(err) } });",
 		"this.recaps = new HerdrRecaps(options.writeRecap ?? null, path.join(options.dataDir, 'recaps.json'));",
 		"const items = found.transcript.readBefore(-1, RECAP_TAIL_ITEMS).items;",
+		"const head = () => found.transcript.readHead(RECAP_HEAD_ITEMS, RECAP_HEAD_BYTES);",
 		"if (this.options.recapsOn && !this.options.recapsOn()) return { session_id: session, recaps: [], made: false, reason: 'off' };",
 		"return pane ? pane.agent_status || 'unknown' : null;",
 	} {
@@ -291,6 +398,12 @@ func TestRecapRoute(t *testing.T) {
 		"const RECAP_TIMEOUT_MS = 45_000;",
 		"const LOOKBACK_TURNS = 6;",
 		"const INPUT_CHARS = 12_000;",
+		"export const RECAP_HEAD_ITEMS = 40;",
+		"export const RECAP_HEAD_BYTES = 16 * 1024 * 1024;",
+		"const OPENING_CHARS = 4_000;",
+		"const OPENING_ASKS = 3;",
+		"const OPENING_REPLIES = 4;",
+		"const ASK_CHARS = 200;",
 		"const PER_SESSION = 20;",
 		"const SESSIONS = 400;",
 		"if (asks < 2 && tools < 1) return { due: false, reason: 'nothing_new' };",
