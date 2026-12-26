@@ -1299,14 +1299,14 @@ func (a *App) hdcCode(c *ui.Context, p *theme.Palette, code, lang string) {
 	// p-4 text-sm leading-[1.5], scrolling sideways; shiki's one-light /
 	// one-dark-pro colours (hdc_code.go).
 	box := ui.Column(c).FillWidth().MinWidth(0).Radius(radiusMd).Border(1, p.Border).Background(p.Background).TextColor(p.Foreground).Clip()
-	lines := hdcCodeLines(box, code, lang, p.Dark)
+	blocks := hdcCodeBlocks(box, code, lang, p.Dark)
 	box.Children(func() {
 		ui.ScrollHorizontal(c.Key("x")).FillWidth().Children(func() {
 			ui.Column(c.Key("lines")).Padding(13).Children(func() {
 				codeFont := a.uiCodeFont()
-				for i, l := range lines {
-					ui.RichText(c.Key(i), l...).Font(codeFont).FontSize(hdcCodeSize).LineHeight(1.5).NoWrap().
-						MinHeight(hdcCodeSize * 1.5).Selectable()
+				for i, b := range blocks {
+					ui.RichText(c.Key(i), b.spans...).Font(codeFont).FontSize(hdcCodeSize).LineHeight(1.5).NoWrap().
+						MinHeight(hdcCodeSize * 1.5 * float32(b.lines)).Selectable()
 				}
 			})
 		})
@@ -1315,9 +1315,10 @@ func (a *App) hdcCode(c *ui.Context, p *theme.Palette, code, lang string) {
 
 // hdcDiff is EditToolDiff: the change as numbered lines, red out, green in.
 func hdcDiff(c *ui.Context, p *theme.Palette, oldS, newS, path string) {
-	lines := msgLineDiff(oldS, newS)
 	red, green := ui.Hex("#b17d78").Alpha(.15), ui.Hex("#87ae8d").Alpha(.15)
-	ui.Column(c).FillWidth().Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Clip().Children(func() {
+	box := ui.Column(c).FillWidth().Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Clip()
+	runs := hdcDiffRuns(box, oldS, newS)
+	box.Children(func() {
 		if path != "" {
 			ui.Row(c).Padding(4.875, 8.125).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(.6)).Children(func() {
 				ui.Text(c, path).Font(theme.FontMono).FontSize(11).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
@@ -1325,18 +1326,18 @@ func hdcDiff(c *ui.Context, p *theme.Palette, oldS, newS, path string) {
 		}
 		ui.ScrollHorizontal(c).Children(func() {
 			ui.Column(c).Grow(1).Children(func() {
-				for _, l := range lines {
-					bg, mark, num, fg := ui.Transparent, " ", l.new, p.MutedForeground
-					switch l.op {
+				for i, r := range runs {
+					bg, fg := ui.Transparent, p.MutedForeground
+					switch r.op {
 					case '-':
-						bg, mark, num, fg = red, "-", l.old, msgRed(p)
+						bg, fg = red, msgRed(p)
 					case '+':
-						bg, mark, fg = green, "+", msgGreen(p)
+						bg, fg = green, msgGreen(p)
 					}
-					ui.Row(c).Height(18).Background(bg).Children(func() {
-						ui.Text(c, strconv.Itoa(num)+" "+mark).Font(theme.FontMono).FontSize(textXs).LineHeight(18 / textXs).TextColor(fg).
+					ui.Row(c.Key(i)).Height(18 * float32(r.lines)).Background(bg).Children(func() {
+						ui.Text(c, r.nums).Font(theme.FontMono).FontSize(textXs).FixedLineHeight(18).TextColor(fg).
 							Width(45.5).TextAlign(ui.End).PaddingEnd(6.5).Shrink(0).Unselectable()
-						ui.Text(c, l.text).Font(theme.FontMono).FontSize(textXs).LineHeight(18 / textXs).TextColor(p.Foreground).NoWrap().Selectable()
+						ui.Text(c, r.text).Font(theme.FontMono).FontSize(textXs).FixedLineHeight(18).TextColor(p.Foreground).NoWrap().Selectable()
 					})
 				}
 			})
