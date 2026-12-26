@@ -732,7 +732,8 @@ import {
     thinkingSignatureOf,
 } from './thinkingBinding';
 import { dropHollowAssistantModelMessages, dropHollowAssistantUIMessages } from './assistant-content';
-import { steeredPrompt } from './steerFold';
+import { liveTailStart, rowsBeforeTail } from './liveTurnTail';
+import { continuationBase, steeredPrompt, type SentStep } from './steerFold';
 import {
     IMAGE_INPUT_REJECTED,
     ImageRejectionMemory,
@@ -17670,11 +17671,13 @@ Write it in the same language as the user's message (or the agent's reply if the
      * created, whose summaries the final summary already merged) is compacted,
      * and the bubble is partially compacted up to the step that made the anchor
      * call. The new indicator records the bubble's id so the context gauge keeps
-     * trusting the bubble's real usage.
+     * trusting the bubble's real usage. A steered turn has several bubbles: the
+     * tail may start in an earlier one (liveTurnTail.ts).
      */
     private persistLiveCompactionAtTurnEnd(
         threadId: string,
         bubbleDbId: string,
+        earlierBubbleIds: string[],
         live: LiveTurnCompaction,
         historyUiIds: string[],
         turnStartedAtMs: number
@@ -17686,13 +17689,14 @@ Write it in the same language as the user's message (or the agent's reply if the
         // after, and the next send must find the indicator — so it is not
         // Go's (server-go/PLAN.md, compaction).
         databaseService.writeTransaction(() =>
-            this.persistLiveCompactionRows(threadId, bubbleDbId, live, historyUiIds, turnStartedAtMs)
+            this.persistLiveCompactionRows(threadId, bubbleDbId, earlierBubbleIds, live, historyUiIds, turnStartedAtMs)
         );
     }
 
     private persistLiveCompactionRows(
         threadId: string,
         bubbleDbId: string,
+        earlierBubbleIds: string[],
         live: LiveTurnCompaction,
         historyUiIds: string[],
         turnStartedAtMs: number
@@ -17702,59 +17706,46 @@ Write it in the same language as the user's message (or the agent's reply if the
             console.warn(`[AutoCompact] Live compaction not persisted: bubble ${bubbleDbId} not found`);
             return;
         }
-        const parts = (bubble.message as UIMessage).parts || [];
-        const stepStarts = parts.map((part, index) => (part.type === 'step-start' ? index : -1)).filter(index => index >= 0);
-        const stepBoundary = live.keepFromStep < stepStarts.length ? stepStarts[live.keepFromStep] : -1;
-        // The tool-call anchor is the FIRST tool call in the kept tail, which is
-        // at or after the tail's first step: a tail that opens with text-only
-        // steps (a long answer cut at the output limit, then auto-continued)
-        // starts earlier than its first tool call. The step index locates that
-        // first step directly. Keep from whichever is earlier — keeping a step
-        // the summary also covers costs a few redundant tokens, dropping a step
-        // the summary never saw loses it for good.
-        let toolAnchorPart = -1;
-        if (live.anchorToolCallId) {
-            const anchorIndex = parts.findIndex(part => (part as { toolCallId?: unknown }).toolCallId === live.anchorToolCallId);
-            if (anchorIndex >= 0) {
-                toolAnchorPart = anchorIndex;
-                while (toolAnchorPart > 0 && parts[toolAnchorPart].type !== 'step-start') toolAnchorPart--;
-            }
-        }
-        let keepFromPart = -1;
-        if (toolAnchorPart >= 0 && stepBoundary >= 0) {
-            keepFromPart = Math.min(toolAnchorPart, stepBoundary);
-            if (toolAnchorPart !== stepBoundary) {
-                console.log(
-                    `[AutoCompact] Live compaction kept tail on bubble ${bubbleDbId} starts at step ${live.keepFromStep} (part ${stepBoundary}); its first tool call ${live.anchorToolCallId} is at part ${toolAnchorPart}; keeping from part ${keepFromPart}`
-                );
-            }
-        } else {
-            keepFromPart = toolAnchorPart >= 0 ? toolAnchorPart : stepBoundary;
-        }
-        if (keepFromPart < 0) {
+        // A bubble steered away from before it had anything to keep has no row.
+        const turnBubbles = [...earlierBubbleIds.filter(id => id !== bubbleDbId), bubbleDbId].flatMap(id => {
+            const row = id === bubbleDbId ? bubble : databaseService.getMessageById(id);
+            return row ? [{ id, parts: (row.message as UIMessage).parts || [] }] : [];
+        });
+        const tail = liveTailStart(turnBubbles, live);
+        if (!tail) {
+            const steps = turnBubbles.reduce((sum, { parts }) => sum + parts.filter(part => part.type === 'step-start').length, 0);
             console.warn(
-                `[AutoCompact] Live compaction not persisted: kept-tail anchor ${live.anchorToolCallId ?? '(none)'} is not in bubble ${bubbleDbId} and step ${live.keepFromStep} is past its ${stepStarts.length} steps`
+                `[AutoCompact] Live compaction not persisted: kept-tail anchor ${live.anchorToolCallId ?? '(none)'} is not in bubble ${bubbleDbId} and step ${live.keepFromStep} is past its ${steps} steps`
             );
             return;
         }
+        const { id: keptDbId, parts } = turnBubbles[tail.bubble];
+        const keepFromPart = tail.part;
+        if (tail.toolCallPart !== undefined) {
+            console.log(
+                `[AutoCompact] Live compaction kept tail on bubble ${keptDbId} starts at step ${live.keepFromStep}; its first tool call ${live.anchorToolCallId} is at part ${tail.toolCallPart}; keeping from part ${keepFromPart}`
+            );
+        }
 
         const thread = databaseService.getThreadById(threadId);
-        const activePath = Array.isArray(thread?.metadata?.activePath) ? new Set(thread!.metadata!.activePath as string[]) : null;
+        const pathIds = Array.isArray(thread?.metadata?.activePath) ? (thread!.metadata!.activePath as string[]) : null;
+        const activePath = pathIds ? new Set(pathIds) : null;
         const historyIdSet = new Set(historyUiIds);
+        const foldedIds = new Set(rowsBeforeTail(pathIds ?? [], turnBubbles[0].id, keptDbId));
         const compactedDbIds: string[] = [];
         for (const row of databaseService.getMessagesByThreadId(threadId)) {
-            if (row.id === bubbleDbId || row.metadata?.isCompacted) continue;
+            if (row.id === keptDbId || row.metadata?.isCompacted) continue;
             if (activePath && !activePath.has(row.id)) continue;
             const uiId = row.id.replace(`${threadId}--`, '');
             const createdMs = Date.parse(row.createdAt || row.timestamp || '');
             const isThisTurnIndicator = row.metadata?.isCompactionIndicator === true && Number.isFinite(createdMs) && createdMs >= turnStartedAtMs;
-            if (!historyIdSet.has(uiId) && !isThisTurnIndicator) continue;
+            if (!historyIdSet.has(uiId) && !isThisTurnIndicator && !foldedIds.has(row.id)) continue;
             databaseService.updateMessageMetadata(row.id, { isCompacted: true });
             compactedDbIds.push(row.id);
         }
         if (keepFromPart > 0) {
-            databaseService.updateMessageMetadata(bubbleDbId, { compactedPartsBefore: keepFromPart });
-            compactedDbIds.push(bubbleDbId);
+            databaseService.updateMessageMetadata(keptDbId, { compactedPartsBefore: keepFromPart });
+            compactedDbIds.push(keptDbId);
         }
         for (const dbId of compactedDbIds) {
             const updated = databaseService.getMessageById(dbId);
@@ -17792,7 +17783,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         );
         this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
         console.log(
-            `[AutoCompact] Persisted live compaction at turn end: ${compactedDbIds.length - (keepFromPart > 0 ? 1 : 0)} rows marked, bubble ${bubbleDbId} keeps parts from ${keepFromPart}/${parts.length}. ` +
+            `[AutoCompact] Persisted live compaction at turn end: ${compactedDbIds.length - (keepFromPart > 0 ? 1 : 0)} rows marked, bubble ${keptDbId} keeps parts from ${keepFromPart}/${parts.length}. ` +
                 `Tokens: ${live.originalTokens} -> ${live.compactedTokens}`
         );
     }
@@ -20516,6 +20507,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         turn.messages.push(...steers);
         if (attempt.messageStorageId) {
             this.settleSteeredBubble(attempt.messageStorageId);
+            (attempt.earlierBubbleIds ??= []).push(attempt.messageStorageId);
             this.pendingMessagePartInjections.delete(attempt.messageStorageId);
         }
         const uiMessageId = databaseService.generateId();
@@ -20595,6 +20587,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         turn.messages.push(...steers);
         if (attempt.messageStorageId) {
             if (fold.settle) this.settleSteeredBubble(attempt.messageStorageId);
+            (attempt.earlierBubbleIds ??= []).push(attempt.messageStorageId);
             this.pendingMessagePartInjections.delete(attempt.messageStorageId);
         }
         attempt.messageStorageId = fold.messageStorageId;
@@ -31467,6 +31460,7 @@ ${memoryList}`;
                 this.persistLiveCompactionAtTurnEnd(
                     threadId,
                     messageStorageId,
+                    attempt.earlierBubbleIds ?? [],
                     liveCompaction,
                     uiMessagesForCompaction.map(m => m.id),
                     turnStartedAtMs
@@ -32606,10 +32600,10 @@ ${memoryList}`;
         let lastPrepareStepCompactionStep = -Infinity;
         let allowOneExtraStepAfterCompaction = false;
         // The messages the most recent step was actually sent with — i.e. the
-        // compacted set when prepareStep compacted mid-turn. Auto-continue must
-        // resume from THIS, not from the full uncompacted history, or a >100-step
+        // compacted set when prepareStep compacted mid-turn. A continuation must
+        // resume from THIS (continuationBase), not from the full uncompacted history, or a >100-step
         // agent loop re-sends every tool result the compaction had just folded.
-        let latestStepInputMessages: ModelMessage[] | undefined;
+        let latestStepInput: SentStep | undefined;
         // The rows a mid-turn compaction can truthfully mark are the ones that
         // existed when the turn began (uiMessagesForCompaction); everything the
         // turn produces lives in ONE in-flight assistant row. A kept tail that
@@ -32718,7 +32712,7 @@ ${memoryList}`;
             // and silently disabled mid-turn compaction for the whole continuation.
             lastPrepareStepCompactionStep = -Infinity;
             allowOneExtraStepAfterCompaction = false;
-            latestStepInputMessages = undefined;
+            latestStepInput = undefined;
             streamCallIndex++;
             turnStepsBeforeThisCall += stepsInPreviousCall;
             stepsInPreviousCall = 0;
@@ -33089,8 +33083,8 @@ ${memoryList}`;
                         );
                     }
                     if (bound.disableThinking) turn.thinkingDisabledForGeneration = true;
-                    latestStepInputMessages = stepResult.messages ?? stepArgs.messages;
-                    turn.lastSentModelMessages = latestStepInputMessages;
+                    latestStepInput = { step: stepArgs.stepNumber, messages: stepResult.messages ?? stepArgs.messages };
+                    turn.lastSentModelMessages = latestStepInput.messages;
                     const nextFastMode = modelServiceTiers?.includes('priority') ? resolveCurrentFastMode() : activeFastMode;
                     const stepModelOverride =
                         nextFastMode !== activeFastMode ? { model: observeRetryModel(withServiceTierOverride(aiModel, modelServiceTiers, nextFastMode)) } : {};
@@ -33992,6 +33986,7 @@ ${memoryList}`;
                         // retarget away from this one. Settle it now, or its
                         // trailing reasoning keeps the "thinking" animation on
                         // forever above the user's interjection.
+                        (attempt.earlierBubbleIds ??= []).push(attempt.messageStorageId);
                         this.settleSteeredBubble(attempt.messageStorageId);
                         // Finalize stream-tracking for the current assistant bubble and
                         // start a new one (mirrors the ACP denial continuation above).
@@ -34010,7 +34005,12 @@ ${memoryList}`;
                             depth: steerActivePath.length,
                             appendToActivePath: true,
                         };
-                        currentModelMessages = steeredPrompt(currentModelMessages, responseMsgs, steerModelMessages, isAcpProvider);
+                        currentModelMessages = steeredPrompt(
+                            currentModelMessages,
+                            continuationBase(currentModelMessages, responseMsgs, latestStepInput, allSteps),
+                            steerModelMessages,
+                            isAcpProvider
+                        );
                         turn.capturedStreamError = null;
                         this.markSteeringRowsState(threadId, steers.map(s => s.id), 'delivered');
                         console.log(`[Steering] folded ${steers.length} steering message(s) into thread ${threadId}; continuing turn`);
@@ -34054,7 +34054,7 @@ ${memoryList}`;
                     try {
                         const responseMessages = await withTimeout(turnResponseMessages(result), USAGE_METRICS_TIMEOUT_MS);
                         if (responseMessages?.messages) {
-                            // Build updated messages: original + response + reminder
+                            // Build updated messages: what the last step was sent + its answer + reminder
                             const reminderMessage: ModelMessage = {
                                 role: 'user',
                                 content: [
@@ -34066,7 +34066,10 @@ ${memoryList}`;
                             };
 
                             // Update currentModelMessages for next iteration
-                            currentModelMessages = [...currentModelMessages, ...responseMessages.messages, reminderMessage];
+                            currentModelMessages = [
+                                ...continuationBase(currentModelMessages, responseMessages.messages, latestStepInput, allSteps),
+                                reminderMessage,
+                            ];
 
                             console.log(
                                 `[AttemptCompletion] Retrying with ${currentModelMessages.length} messages (added ${responseMessages.messages.length} response messages + 1 reminder)`
@@ -34232,13 +34235,8 @@ ${memoryList}`;
                             // Resume from what the last step was actually sent (the
                             // mid-turn-compacted set, when compaction ran) plus that
                             // step's own output — not from the full uncompacted history.
-                            const lastStepResponseMessages = lastStep?.response?.messages;
-                            const continuationBase =
-                                latestStepInputMessages && lastStepResponseMessages
-                                    ? [...latestStepInputMessages, ...lastStepResponseMessages]
-                                    : [...currentModelMessages, ...responseMessages.messages];
                             currentModelMessages = [
-                                ...continuationBase,
+                                ...continuationBase(currentModelMessages, responseMessages.messages, latestStepInput, allSteps),
                                 { role: 'user', content: [{ type: 'text', text: `<system-reminder>${nudge}</system-reminder>` }] },
                             ];
                             turn.capturedStreamError = null;
