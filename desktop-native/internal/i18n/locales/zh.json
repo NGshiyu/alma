@@ -6925,6 +6925,7 @@
             "allRead": "都看过了",
             "workingSection": "进行中",
             "settled": "已处理",
+            "newWorkspaceOn": "在 {{name}} 上新建工作区",
             "groupByWorkspace": "按工作区分组",
             "groupByStatus": "按状态分组",
             "wsStyle": "工作区样式",

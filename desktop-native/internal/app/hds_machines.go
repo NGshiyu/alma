@@ -53,6 +53,13 @@ func (a *App) hdsMachinesOf(st *herdr.Store) []herdr.SSHMachine {
 	return a.hds.ssh.list[st.Backend.HostID]
 }
 
+// hdsKnowMachines reads them once, for a list that names them.
+func (a *App) hdsKnowMachines(st *herdr.Store) {
+	if st != nil && st.Backend != nil && a.ctx != nil && a.hds.ssh.seq[st.Backend.HostID] == 0 {
+		a.hdsLoadMachines(st)
+	}
+}
+
 // hdsLoadMachines reads them anew.
 func (a *App) hdsLoadMachines(st *herdr.Store) {
 	if st == nil || st.Backend == nil {

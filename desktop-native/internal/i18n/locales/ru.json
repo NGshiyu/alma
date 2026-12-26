@@ -6981,6 +6981,7 @@
             "allRead": "Всё прочитано",
             "workingSection": "В работе",
             "settled": "Завершённые",
+            "newWorkspaceOn": "Новый воркспейс на {{name}}",
             "groupByWorkspace": "Группировать по воркспейсу",
             "groupByStatus": "Группировать по статусу",
             "wsStyle": "Вид воркспейсов",

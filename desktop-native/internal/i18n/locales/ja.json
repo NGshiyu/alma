@@ -6876,6 +6876,7 @@
             "allRead": "すべて既読です",
             "workingSection": "作業中",
             "settled": "完了",
+            "newWorkspaceOn": "{{name}} に新しいワークスペースを作成",
             "groupByWorkspace": "ワークスペースでまとめる",
             "groupByStatus": "状態でまとめる",
             "wsStyle": "ワークスペースの表示",

@@ -6940,6 +6940,7 @@
             "allRead": "All caught up",
             "workingSection": "Working",
             "settled": "Settled",
+            "newWorkspaceOn": "New workspace on {{name}}",
             "groupByWorkspace": "Group by workspace",
             "groupByStatus": "Group by status",
             "wsStyle": "Workspace style",

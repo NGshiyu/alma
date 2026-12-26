@@ -93,6 +93,8 @@ One Alma can drive the agents of several computers. In **Add computer…**, past
 
 A computer without Alma works too, as long as you can `ssh` to it without typing a password: enter `user@host` (or a name from your `~/.ssh/config`) in the same dialog. If Herdr Core isn't there yet, Alma offers to install it. That computer then shows in **New Workspace**, where you pick its folder and an agent installed on it; what runs there goes on when your own computer sleeps. This needs Herdr Core on the computer Alma runs on, and is for macOS and Linux computers at the other end. New worktrees and model choices aren't offered there yet.
 
+To see the list computer by computer, choose **Group by workspace** in the list's **More** menu on the desktop: each computer you reach over SSH gets a heading with its workspaces under it, and the **+** on the heading starts a workspace there.
+
 ## On iPhone and Android
 
 The iPhone app (in beta, through [TestFlight](https://testflight.apple.com/join/rSzrhtBH)) and the [Android app](https://alma.now/#download) pair with Alma on your computer and bring the same agents with them:
