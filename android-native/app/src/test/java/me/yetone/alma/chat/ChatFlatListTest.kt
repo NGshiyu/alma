@@ -1,5 +1,7 @@
 package me.yetone.alma.chat
 
+import androidx.compose.ui.unit.dp
+import me.yetone.alma.design.Theme
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -10,6 +12,17 @@ class ChatFlatListTest {
         assertEquals(1, ChatListMath.bottomIndex(0, hasFooter = true))
         assertEquals(42, ChatListMath.bottomIndex(42, hasFooter = false))
         assertEquals(43, ChatListMath.bottomIndex(42, hasFooter = true))
+    }
+
+    /** A messenger chat's list adds no room between rows, and the card of a
+     *  send that failed sat right against the message (postmortem 626). */
+    @Test fun aCardUnderTheLastMessageStandsApartInEveryChat() {
+        for (imChat in listOf(false, true)) {
+            assertEquals(Theme.Spacing.messageGap, ChatListMath.rowGap(imChat) + ChatListMath.footerGap(imChat))
+        }
+        // The bubbles carry their own room there.
+        assertEquals(0.dp, ChatListMath.rowGap(imChat = true))
+        assertEquals(0.dp, ChatListMath.footerGap(imChat = false))
     }
 
     @Test fun pinIndexTargetsLastUserOnlyWhileHeldAndShort() {

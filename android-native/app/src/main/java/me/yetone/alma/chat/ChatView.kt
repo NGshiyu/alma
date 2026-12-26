@@ -105,6 +105,15 @@ internal object ChatListMath {
     fun bottomIndex(messageCount: Int, hasFooter: Boolean): Int =
         messageCount + if (hasFooter) 1 else 0
 
+    /** Room between two rows of the list. A messenger bubble carries its own
+     *  room above it (4dp inside a run, 16dp between), so there it adds none. */
+    fun rowGap(imChat: Boolean): Dp = if (imChat) 0.dp else Theme.Spacing.messageGap
+
+    /** What the cards under the last message (a send that failed, the browser
+     *  guide) add above themselves: they carry no room of their own, and in a
+     *  messenger chat the failed send's card sat right against the bubble. */
+    fun footerGap(imChat: Boolean): Dp = Theme.Spacing.messageGap - rowGap(imChat)
+
     fun pinIndex(
         messageCount: Int,
         hasFooter: Boolean,
@@ -1120,9 +1129,7 @@ fun ChatView(
                     .arrivesFromEnd(),
                 state = listState,
                 contentPadding = remember(topPad, bottomPad) { me.yetone.alma.agents.InsetPadding(0.dp, topPad + 8.dp) { bottomPad() + 8.dp } },
-                // A messenger bubble carries its own room above it (4dp
-                // inside a run, 16dp between), so the list adds none.
-                verticalArrangement = Arrangement.spacedBy(if (imChat) 0.dp else Theme.Spacing.messageGap),
+                verticalArrangement = Arrangement.spacedBy(ChatListMath.rowGap(imChat)),
             ) {
                 // The page's first frame is its bars; the rows come with the slide.
                 if (!arrival.begun) return@LazyColumn
@@ -1176,7 +1183,9 @@ fun ChatView(
                 if (hasFooter) {
                     item(FOOTER_KEY) {
                         Column(
-                            Modifier.fillMaxWidth().then(if (liveStepCloses) Modifier.closesUp(Theme.Spacing.messageGap) else Modifier),
+                            Modifier.fillMaxWidth()
+                                .then(if (liveStepCloses) Modifier.closesUp(Theme.Spacing.messageGap) else Modifier)
+                                .padding(top = ChatListMath.footerGap(imChat)),
                             verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap),
                         ) {
                             // A pat with no message after it yet.
