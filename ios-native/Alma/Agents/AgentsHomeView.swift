@@ -203,6 +203,24 @@ private final class AgentsFrozenState {
     private var covered = false
     var redraw: (() -> Void)?
 
+    /// A finger on the list, or the list still scrolling: no row changes
+    /// places under it (X: @typebymarco). Not while the reader puts the
+    /// chats in order: the finger is what moves them then.
+    let hand = ListHold()
+    var reordering = false
+    var held: Bool { active && !covered && seeded && !reordering && hand.held }
+    /// Each computer's agents as the list last showed them.
+    var snapshots: [String: HerdrSnapshot] = [:]
+
+    /// The list is behind and may not move now: drawn again once the hand
+    /// is off it.
+    func catchUpLater() {
+        hand.missed(ObjectIdentifier(self)) { [weak self] in
+            guard let self, active, !covered, !fresh, Date.now >= liveAt else { return }
+            redraw?()
+        }
+    }
+
     /// Whether the page went on or off screen since the last render.
     func flipped(active: Bool, covered: Bool) -> Bool {
         defer { wasActive = active; self.active = active; self.covered = covered }
@@ -218,7 +236,8 @@ private final class AgentsFrozenState {
         guard n == build else { return }
         BodyStats.agentsListChanged += 1
         fresh = false
-        if active, !covered, untracked, Date.now >= liveAt { redraw?() }
+        guard active, !covered, Date.now >= liveAt else { return }
+        if held { catchUpLater() } else if untracked { redraw?() }
     }
 
     func live(covered: Bool, cameBack: Bool = false) -> Bool {
@@ -347,7 +366,11 @@ struct AgentsHomeView: View {
     @AppStorage("agents.computer") private var computerFilter = ""
     /// Every listed computer's agents as one; a space's page lists its
     /// computer's whatever the filter.
-    private var fleet: AgentFleet? { app.agentFleet(only: workspaceID == nil ? computerFilter : nil) }
+    private var fleet: AgentFleet? {
+        var agents = app.agentFleet(only: workspaceID == nil ? computerFilter : nil)
+        if frozen.held { agents?.held = frozen.snapshots }
+        return agents
+    }
     @AppStorage("agents.needsYouFolded") private var needsYouFolded = false
     @AppStorage("agents.workingFolded") private var workingFolded = false
     @AppStorage("agents.settledFolded") private var settledFolded = false
@@ -460,6 +483,7 @@ struct AgentsHomeView: View {
         // the whole list again under the open chat (PM-382). Handing back
         // what was built reads nothing live.
         let flip = frozen.flipped(active: isActive, covered: covered)
+        let _ = frozen.reordering = editMode.isEditing
         // Read on every pass, kept list or not: SwiftUI then still runs
         // this body when one of them changes while the list is held, and a
         // pass asked for by anything else leaves the kept list good.
@@ -481,6 +505,18 @@ struct AgentsHomeView: View {
                 if frozen.drawn != drawn { frozen.fresh = false }
                 frozen.untracked = true
                 return kept
+            }
+            // A hand on the list: it stands as it is. What the reader does
+            // to it themselves (a fold, a search) is drawn, with every
+            // agent where it was.
+            let held = !hold && frozen.held
+            if held {
+                if frozen.drawn == drawn, let kept = frozen.kept {
+                    if !frozen.fresh { frozen.catchUpLater() }
+                    frozen.untracked = true
+                    return kept
+                }
+                frozen.catchUpLater()
             }
             // Laid out ahead of the first visit (HerdrAhead): built as that
             // visit would build it, so it finds its rows. With nothing to
@@ -513,7 +549,8 @@ struct AgentsHomeView: View {
             } else {
                 page = AnyView(fullPage(active: false))
             }
-            frozen.fresh = live
+            // Drawn from what was held, it is behind already.
+            frozen.fresh = live && !held
             frozen.untracked = false
             frozen.drawn = drawn
             frozen.kept = page
@@ -605,6 +642,7 @@ struct AgentsHomeView: View {
         let snapshot: HerdrSnapshot = {
             guard active else { return frozen.snapshot }
             let s = agents?.snapshot ?? .empty
+            if agents?.held == nil { frozen.snapshots = agents?.snapshots ?? [:] }
             frozen.snapshot = s
             frozen.seeded = true
             return s
@@ -1102,6 +1140,7 @@ struct AgentsHomeView: View {
                     // the sidebar's gap between sections stood empty there.
                     .listSectionSpacing(rail ? .compact : .default)
                     .onScrolledPast(40) { headingGone = $0 }
+                    .background { ListScrollViewFinder(found: { frozen.hand.follow($0) }) }
             } else {
                 // Rows straight on the page, no card behind them.
                 // Grouped, not plain: a plain list pins its headers, and
@@ -1113,7 +1152,7 @@ struct AgentsHomeView: View {
                     // (BandCollapse), as over the chats' list.
                     .onScrollMovement { if !$0, asSide { searchCollapse.settle() } }
                     .onChange(of: sideSearchInList, initial: true) { _, on in searchCollapse.makeRoom(on) }
-                    .background { if asSide { ListScrollViewFinder(collapse: searchCollapse) } }
+                    .background { ListScrollViewFinder(collapse: asSide ? searchCollapse : nil, found: { frozen.hand.follow($0) }) }
                     .overlay(alignment: .top) {
                         if sideSearchInList {
                             SearchFieldSlot(collapse: searchCollapse, fill: Theme.Surface.background) {

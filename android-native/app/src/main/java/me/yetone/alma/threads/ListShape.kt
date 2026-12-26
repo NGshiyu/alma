@@ -7,7 +7,6 @@
 package me.yetone.alma.threads
 
 import android.os.SystemClock
-import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +24,7 @@ import me.yetone.alma.app.AppModel
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.ThreadLabel
 import me.yetone.alma.chat.Workspace
+import me.yetone.alma.design.ListHand
 import me.yetone.alma.networking.ProjectThreadSort
 import java.time.Instant
 import kotlin.coroutines.CoroutineContext
@@ -175,14 +175,12 @@ internal class ListShape private constructor(
  * When the page is given what changed. The first change after a quiet
  * moment is shown at once; those that follow gather, for [ON_SCREEN_MS]
  * while the list is on screen, for [COVERED_MS] while a page covers it. A
- * page's slide over the list, or off it, gets its frames to itself, and so
- * does the list while it scrolls (up to [SCROLL_MS]): no row changes place
- * under the finger.
+ * page's slide over the list, or off it, gets its frames to itself, and
+ * while a [hand] is on the list no row changes place.
  */
 internal class ListPace(private val now: () -> Long = SystemClock::uptimeMillis) {
     var covered by mutableStateOf(false); private set
-    /** The list on screen. */
-    var list by mutableStateOf<ScrollableState?>(null)
+    val hand = ListHand(now)
     private var turnedAt = Long.MIN_VALUE / 2
 
     fun cover(on: Boolean) {
@@ -207,10 +205,17 @@ internal class ListPace(private val now: () -> Long = SystemClock::uptimeMillis)
         fun cantWait() = urgent(shown(), live())
         snapshotFlow(live).collect { first ->
             if (first == shown()) return@collect
-            if (!cantWait()) calm(::cantWait)
-            // Read again: more may have come meanwhile.
-            val latest = live()
-            if (latest != shown()) show(withContext(on) { work(latest) })
+            while (true) {
+                calm(::cantWait)
+                // Read again: more may have come meanwhile.
+                val latest = live()
+                if (latest == shown()) break
+                val next = withContext(on) { work(latest) }
+                // A finger may have come down while it was worked out.
+                if (!covered && hand.on && !cantWait()) continue
+                show(next)
+                break
+            }
             val wasCovered = covered
             withTimeoutOrNull(if (wasCovered) COVERED_MS else ON_SCREEN_MS) {
                 snapshotFlow { cantWait() || (wasCovered && !covered) }.first { it }
@@ -218,26 +223,24 @@ internal class ListPace(private val now: () -> Long = SystemClock::uptimeMillis)
         }
     }
 
-    /** Waits for a slide or a scroll under way to end. */
+    /** Waits for a slide under way to end, and for the hand to be off. */
     private suspend fun calm(cantWait: () -> Boolean) {
-        val since = now()
-        while (true) {
+        while (!cantWait()) {
             val slide = turnedAt + SLIDE_MS - now()
-            val moving = !covered && list?.isScrollInProgress == true
-            val left = maxOf(slide, if (moving) since + SCROLL_MS - now() else 0)
-            if (left <= 0) return
             val turned = covered
-            val woken = withTimeoutOrNull(left) {
-                snapshotFlow { cantWait() || covered != turned || (slide <= 0 && list?.isScrollInProgress != true) }.first { it }
+            if (slide > 0) {
+                withTimeoutOrNull(slide) { snapshotFlow { cantWait() || covered != turned }.first { it } }
+            } else if (!covered && hand.held) {
+                hand.settled { cantWait() || covered != turned }
+            } else {
+                return
             }
-            if (woken != null && cantWait()) return
         }
     }
 
     companion object {
         const val ON_SCREEN_MS = 250L
         const val COVERED_MS = 2_000L
-        const val SCROLL_MS = 1_500L
         /** A page's slide (NavStack: a 0.35 s spring) and a little more. */
         const val SLIDE_MS = 450L
     }
@@ -250,6 +253,7 @@ internal fun rememberListShape(app: AppModel, pick: ListShape.Pick, pace: ListPa
     val shape = remember(app, pick) {
         mutableStateOf(Snapshot.withoutReadObservation { ListShape.of(ListShape.live(app), pick) })
     }
+    LaunchedEffect(pace) { pace.hand.watch() }
     LaunchedEffect(shape, pace) {
         pace.follow(
             live = { ListShape.live(app) },

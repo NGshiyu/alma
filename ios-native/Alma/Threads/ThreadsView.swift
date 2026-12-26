@@ -39,6 +39,8 @@ struct ThreadsView: View {
     /// The list's sections, kept across renders that change nothing in
     /// them (a push, a pop, a toast): postmortem/374.
     @State private var listMemo = LayoutMemos<ListKey, ListSections>()
+    /// The finger on the list, under which no row changes places.
+    @State private var listHold = ListHold()
     /// Select mode: the chats picked, nil when it is off (ThreadPickBar).
     @State private var picking: Set<String>?
     @AppStorage(MacScope.active("threads.later")) private var laterRaw = ""
@@ -586,7 +588,7 @@ struct ThreadsView: View {
                           personalId: personalEntryShown ? PersonalThread.stored(for: app.pairing?.id) : nil,
                           projectScopeRaw: projectScopeRaw, spaceRaw: spaceRaw,
                           projectsSortRaw: projectsSortRaw, gtdSortRaw: gtdSortRaw)
-        return listMemo[layout](key) { workOutSections() }
+        return listMemo[layout](key, hold: listHold) { workOutSections() }
     }
 
     private func workOutSections() -> ListSections {
@@ -1893,7 +1895,7 @@ struct ThreadsView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .pullProbe(true, scroll: searchCollapse) { pulled(to: $0) }
+        .pullProbe(true, scroll: searchCollapse, hold: listHold) { pulled(to: $0) }
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
@@ -1970,10 +1972,10 @@ struct ThreadsView: View {
         let sections = listSections
         var key = LinesKey(version: sections.version, layout: layout, searching: searching, query: query.isEmpty, openId: nil,
                            collapsed: collapsed, revealed: revealed, leadFlips: leadFlips, projectFiltersRaw: projectFiltersRaw, later: later, today: today)
-        let plain = linesMemo[layout](key) { workOutLines(sections, openId: nil) }
+        let plain = linesMemo[layout](key, hold: listHold) { workOutLines(sections, openId: nil) }
         guard let open = path.first, !plain.chats.contains(open), sections.shown.contains(where: { $0.id == open }) else { return plain.lines }
         key.openId = open
-        return openLinesMemo(key) { workOutLines(sections, openId: open) }.lines
+        return openLinesMemo(key, hold: listHold) { workOutLines(sections, openId: open) }.lines
     }
 
     struct ListLines {
@@ -2954,11 +2956,18 @@ private extension View {
     /// the first row probes; the rest resolve to a constant. Global
     /// coordinates, because the chrome above the list is measured in the
     /// same space and a named space does not reach into a safe-area inset.
-    func pullProbe(_ enabled: Bool, scroll: BandCollapse, _ report: @escaping (CGFloat) -> Void) -> some View {
+    func pullProbe(_ enabled: Bool, scroll: BandCollapse, hold: ListHold, _ report: @escaping (CGFloat) -> Void) -> some View {
         onGeometryChange(for: CGFloat.self) { enabled ? $0.frame(in: .global).minY : 0 } action: { if enabled { report($0) } }
             // The list's scroll view, for the search field's room at its
             // top (BandCollapse).
-            .background { if enabled { ScrollViewFinder { if scroll.scrollView !== $0 { scroll.scrollView = $0 } } } }
+            .background {
+                if enabled {
+                    ScrollViewFinder {
+                        if scroll.scrollView !== $0 { scroll.scrollView = $0 }
+                        hold.follow($0)
+                    }
+                }
+            }
     }
 
     /// One list for every layout: a switch changes its rows, and nothing

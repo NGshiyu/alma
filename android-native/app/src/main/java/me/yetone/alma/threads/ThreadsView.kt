@@ -993,11 +993,11 @@ fun ThreadsView(app: AppModel) {
                             }
                         }
                         DisposableEffect(listState) {
-                            pace.list = listState
-                            onDispose { pace.list = null }
+                            pace.hand.list = listState
+                            onDispose { pace.hand.list = null }
                         }
                         LazyColumn(
-                            Modifier.fillMaxSize().glassSource().testTag("threadsList"),
+                            Modifier.fillMaxSize().watchHand(pace.hand).glassSource().testTag("threadsList"),
                             state = listState,
                             contentPadding = PaddingValues(bottom = 24.dp + 60.dp + iosBottomInset),
                         ) {

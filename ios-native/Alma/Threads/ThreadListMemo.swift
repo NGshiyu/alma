@@ -21,14 +21,24 @@ final class ObservedMemo<Key: Equatable, Value> {
     @ObservationIgnored private var key: Key?
     @ObservationIgnored private var value: Value?
     @ObservationIgnored private var stale = true
+    @ObservationIgnored private weak var hold: ListHold?
     /// How many times `compute` ran (tests).
     @ObservationIgnored private(set) var computed = 0
 
     init() {}
 
-    func callAsFunction(_ key: Key, _ compute: () -> Value) -> Value {
+    /// With a `hold`, a change waits until no hand is on the list, so no
+    /// row moves under it. A new `key` (the reader's own doing) does not.
+    func callAsFunction(_ key: Key, hold: ListHold? = nil, _ compute: () -> Value) -> Value {
         _ = generation
-        if !stale, let value, self.key == key { return value }
+        self.hold = hold
+        if let value, self.key == key {
+            if !stale { return value }
+            if let hold, hold.held {
+                tellLater(hold)
+                return value
+            }
+        }
         stale = false
         computed += 1
         MemoStats.computed += 1
@@ -49,7 +59,13 @@ final class ObservedMemo<Key: Equatable, Value> {
     private func invalidate() {
         guard !stale else { return }
         stale = true
-        generation &+= 1
+        if let hold, hold.held { tellLater(hold) } else { generation &+= 1 }
+    }
+
+    private func tellLater(_ hold: ListHold) {
+        hold.missed(ObjectIdentifier(self)) { [weak self] in
+            if let self, stale { generation &+= 1 }
+        }
     }
 }
 

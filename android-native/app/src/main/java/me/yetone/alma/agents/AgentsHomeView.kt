@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.settings.Feature
@@ -137,11 +139,20 @@ private class AgentsFrozenState {
  *  a second while agents work) no longer works the whole list out again
  *  under the chat. Everything else stays live: PR, read, pin, goal and mute
  *  marks read the computers' own maps, and only the snapshot is held, so
- *  the held list looks just as it did. */
+ *  the held list looks just as it did. Held the same way while a [hand] is
+ *  on the list: no agent changes places under the thumb (postmortem/621). */
 private class ListHold {
     /** Plain, so holding or letting go never recomposes the list by itself. */
-    var held = false
+    var covered = false
+    /** Moving rows by hand: each step must show. */
+    var reordering = false
+    /** The list was asked for while the hand held it. */
+    var missed = false
+    val hand = ListHand()
     var snapshots: Map<String, HerdrSnapshot>? = null
+    val held: Boolean get() = covered || (
+        !reordering && snapshots?.values?.any { it.tabs.isNotEmpty() } == true && Snapshot.withoutReadObservation { hand.held }
+    )
     /** Bumped to let go: the list reads live again. */
     var released by mutableIntStateOf(0)
 }
@@ -154,13 +165,24 @@ private fun ListHoldProbe(hold: ListHold) {
     val active = LocalLayerActive.current
     LaunchedEffect(active) {
         if (!active) {
-            hold.held = hold.snapshots != null
+            hold.covered = hold.snapshots != null
             return@LaunchedEffect
         }
-        if (!hold.held) return@LaunchedEffect
+        if (!hold.covered) return@LaunchedEffect
         kotlinx.coroutines.delay(450)
-        hold.held = false
+        hold.covered = false
         hold.released += 1
+    }
+    LaunchedEffect(hold) { hold.hand.watch() }
+    LaunchedEffect(hold) {
+        while (true) {
+            snapshotFlow { hold.hand.on }.first { it }
+            hold.hand.settled()
+            if (hold.missed) {
+                hold.missed = false
+                hold.released += 1
+            }
+        }
     }
 }
 
@@ -309,9 +331,16 @@ fun AgentsHomeView(
     ListHoldProbe(hold)
     @Suppress("UNUSED_EXPRESSION")
     hold.released
+    hold.reordering = editing
+    DisposableEffect(listState) {
+        hold.hand.list = listState
+        onDispose { hold.hand.list = null }
+    }
     val agents = if (!isActive) null else {
-        app.agentFleet(if (workspaceID == null) computerFilter else null, if (hold.held) hold.snapshots else null)
-            ?.also { if (!hold.held) hold.snapshots = it.snapshots() }
+        val held = hold.held
+        if (held && !hold.covered) hold.missed = true
+        app.agentFleet(if (workspaceID == null) computerFilter else null, if (held) hold.snapshots else null)
+            ?.also { if (!held) hold.snapshots = it.snapshots() }
     }
     /** A workspace's menu, as the Mac's right click on it: Pin, Rename…,
      *  Folders…, Worktree…, Mute, then Close Workspace…. */
@@ -1120,6 +1149,7 @@ fun AgentsHomeView(
         pull = sidePull,
         back = !asSide,
         embedded = embeddedInPhoneHost,
+        hand = hold.hand,
         // The title switches the space, so one far along the bar is a tap away.
         titleContent = if (asSide) ({ me.yetone.alma.threads.ComputerTitle(app, "herdr", device = true, agents = true) }) else ({
             Box {

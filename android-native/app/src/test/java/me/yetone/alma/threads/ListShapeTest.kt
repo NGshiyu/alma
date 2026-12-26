@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.ThreadLabel
 import me.yetone.alma.chat.Workspace
+import me.yetone.alma.design.ListHand
 import me.yetone.alma.networking.ProjectThreadSort
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
@@ -133,6 +134,7 @@ class ListShapeTest {
             s.backgroundScope.launch {
                 pace.follow({ live }, { shown }, { a, b -> (a < 0) != (b < 0) }, EmptyCoroutineContext, { it }) { shown = it; at += s.currentTime to it }
             }
+            s.backgroundScope.launch { pace.hand.watch() }
             s.runCurrent()
         }
 
@@ -181,25 +183,92 @@ class ListShapeTest {
         assertTrue(p.at.last().first - back <= ListPace.SLIDE_MS + 10)
     }
 
-    @Test fun noRowMovesUnderTheFinger() = runTest {
+    @Test fun noRowMovesWhileTheListScrolls() = runTest {
         val p = Page(this)
-        val list = Scrolled().also { p.pace.list = it }
+        val list = Scrolled().also { p.pace.hand.list = it }
+        p.after(1_000)
+        list.moving = true; p.settle()
+        for (i in 1..60) { p.after(100); p.set(i) }
+        assertEquals("nothing while it scrolls, however long", 0, p.at.size)
+        list.moving = false; p.settle()
+        p.after(ListHand.BEAT_MS - 50)
+        assertEquals("the reader aims now", 0, p.at.size)
+        p.after(60)
+        assertEquals("all of it once left alone", listOf(7_000L + ListHand.BEAT_MS to 60), p.at)
+
+        list.moving = true; p.settle()
+        p.set(-1)
+        assertEquals("another computer's list doesn't wait for it", -1, p.shown)
+    }
+
+    @Test fun noRowMovesUnderARestingFinger() = runTest {
+        val p = Page(this)
+        val hand = p.pace.hand
+        p.after(1_000)
+        hand.land(); p.settle()
+        p.set(1)
+        p.after(5_000)
+        assertEquals("nothing under the thumb", 0, p.at.size)
+        hand.lift(tap = true); p.settle()
+        assertEquals("at once after a tap", listOf(6_000L to 1), p.at)
+
+        p.after(1_000)
+        hand.land(); p.settle()
+        p.set(2)
+        hand.lift(tap = false); p.settle()
+        p.after(500)
+        assertEquals("a swipe, or a touch taken away", 1, p.at.size)
+        p.after(400)
+        assertEquals(2, p.shown)
+    }
+
+    /** Stops the list, then picks a row: two touches, one hold. */
+    @Test fun theTapThatStopsTheListPicksNothingYet() = runTest {
+        val p = Page(this)
+        val hand = p.pace.hand
+        val list = Scrolled().also { hand.list = it }
         p.after(1_000)
         list.moving = true; p.settle()
         p.set(1)
-        p.after(600); p.set(2)
-        assertEquals("nothing while it scrolls", 0, p.at.size)
+        hand.land(); p.settle()
         list.moving = false; p.settle()
-        assertEquals("all of it once it stops", listOf(1_600L to 2), p.at)
+        hand.lift(tap = true); p.settle()
+        p.after(400)
+        assertEquals("moved as the reader aimed", 0, p.at.size)
+        hand.land(); p.settle()
+        p.after(2_000)
+        assertEquals(0, p.at.size)
+        hand.lift(tap = true); p.settle()
+        assertEquals(1, p.shown)
+    }
 
-        list.moving = true; p.settle()
-        val from = testScheduler.currentTime
-        for (i in 3..60) { p.after(100); p.set(i) }
-        val gaps = p.at.drop(1).map { it.first }.let { t -> t.zipWithNext { a, b -> b - a } }
-        assertTrue("a long scroll is brought up to date now and then: $gaps", gaps.isNotEmpty() && gaps.all { it in ListPace.SCROLL_MS..ListPace.SCROLL_MS + 400 })
-        assertTrue(p.at[1].first - from in ListPace.SCROLL_MS..ListPace.SCROLL_MS + 400)
-        p.set(-1)
-        assertEquals("another computer's list doesn't wait for it", -1, p.shown)
+    /** A finger that comes down while the change is worked out. */
+    @Test fun aFingerLandingMeanwhileKeepsTheOldOrder() = runTest {
+        val pace = ListPace { currentTime }
+        var live by mutableStateOf(0)
+        var shown = 0
+        var lands = true
+        backgroundScope.launch {
+            pace.follow({ live }, { shown }, { _, _ -> false }, EmptyCoroutineContext, { if (lands) pace.hand.land(); it }) { shown = it }
+        }
+        fun settle() { Snapshot.sendApplyNotifications(); runCurrent() }
+        advanceTimeBy(1_000); settle()
+        live = 1; settle()
+        advanceTimeBy(1_000); settle()
+        assertEquals(0, shown)
+        lands = false
+        pace.hand.lift(tap = true); settle()
+        assertEquals(1, shown)
+    }
+
+    @Test fun aPageOverTheListLetsGoOfTheFinger() = runTest {
+        val p = Page(this)
+        p.after(1_000)
+        p.pace.hand.land(); p.settle()
+        p.set(1)
+        p.cover(true)
+        p.after(ListPace.SLIDE_MS + 10)
+        assertEquals("held by a finger on another page", 1, p.shown)
     }
 
     private class Scrolled : ScrollableState {

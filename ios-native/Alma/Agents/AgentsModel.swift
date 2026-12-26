@@ -270,7 +270,9 @@ final class AgentsModel {
     /// handled. A finished agent is news, not a request: it stays in
     /// Settled with its dot (T3's quiet Completed), so scheduled checks
     /// finishing every few minutes don't bury Working.
-    var needsYou: [HerdrPane] {
+    var needsYou: [HerdrPane] { needsYou(in: snapshot) }
+
+    func needsYou(in snapshot: HerdrSnapshot) -> [HerdrPane] {
         snapshot.needsYou.filter { pane in
             if pane.agent != nil, pane.agentStatus == .done { return false }
             return pane.attentionKey.map { !handled.contains($0) } ?? true

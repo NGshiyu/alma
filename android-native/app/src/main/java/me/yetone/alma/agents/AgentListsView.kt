@@ -357,6 +357,8 @@ internal fun AgentListPage(
     /** True when embedded inside `ThreadsView`'s kept-alive phone dual-pane
      *  host: the host provides the shared `NavBar` and `SideSwitch` above. */
     embedded: Boolean = false,
+    /** For a list whose rows change places by themselves. */
+    hand: ListHand? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val nav = LocalNav.current
@@ -381,7 +383,7 @@ internal fun AgentListPage(
             // white / #1C1C1E (measured (28,28,30) on the dark page).
             CompositionLocalProvider(LocalSectionFill provides if (!sectionFill) null else if (LocalDark.current) Color(0xFF1C1C1E) else Color.White) {
             LazyColumn(
-                Modifier.fillMaxSize().glassSource(),
+                (if (hand == null) Modifier.fillMaxSize() else Modifier.fillMaxSize().watchHand(hand)).glassSource(),
                 state = state,
                 contentPadding = PaddingValues(
                     top = if (embedded) 0.dp else top + 8.dp,
