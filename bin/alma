@@ -1689,7 +1689,7 @@ Usage:
   alma herdr where <workspace|folder>  Which computer has the project, and why (what --computer auto on herdr new / lead spawn picks)
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
-  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model
+  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--effort E] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model, --effort (or --reasoning-effort) at that effort
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr group list|set|ungroup|rename|dissolve   Organize coding chats into collapsible sidebar groups
   alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
@@ -9401,6 +9401,7 @@ Without --squad: the squad of the project this folder is in.`;
                 title: flag('--title'),
                 // The model the new chat's agent starts on: its own --model flag (claude, codex and pi all take it).
                 args: (m => (m ? ['--model', m] : undefined))(flag('--model')),
+                reasoningEffort: flag('--effort') ?? flag('--reasoning-effort'),
                 // The conversation handing it over: the personal agent's tasks are followed until they're over.
                 thread_id: process.env.ALMA_THREAD_ID || undefined,
                 // The turn handing it over: the files the user sent with it go into the task.
@@ -9416,11 +9417,11 @@ Without --squad: the squad of the project this folder is in.`;
                 process.exit(1);
             }
             if (sub === 'new' && (body.pane || (!body.workspace && !body.cwd))) {
-                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--title T] ["<task>"]');
+                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--effort E] [--title T] ["<task>"]');
                 process.exit(1);
             }
-            if (sub === 'send' && body.args) {
-                console.error('--model is for alma herdr new: a chat that is already open keeps its model (switch it there with /model).');
+            if (sub === 'send' && (body.args || body.reasoningEffort)) {
+                console.error(`${body.args ? '--model' : '--effort'} is for alma herdr new: a chat that is already open keeps its model and effort (switch them there with /model).`);
                 process.exit(1);
             }
             // `new` with no task just opens the workspace/chat, its agent waiting.
