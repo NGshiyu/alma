@@ -20,19 +20,19 @@ func parse(t *testing.T, s string) *jsonx.Object {
 const base = `"prompt":{"result":{"systemPrompt":"BASE","dynamicContext":"DYN","fileMemoryContext":"F"}}`
 
 func TestComposeHead(t *testing.T) {
-	guide := parse(t, `{"result":{"prompt":"+GUIDE","clues":"+CLUES"}}`)
+	guide := parse(t, `{"result":{"prompt":"+GUIDE","clues":"\n\nCLUES"}}`)
 	for _, tc := range []struct {
 		name, prompt, sys, dyn, once, why string
 		acp                               bool
 	}{
 		{"all", `{` + base + `,"skills":{"result":{"skillIds":["a"],"prompt":"+SK"}},"channel":{"result":{"system":"+CH","dynamic":"+CD"}},"project":{"result":"PROJ"},"refs":{"result":"REFS"}}`,
-			"BASE+GUIDE+SK+CH\n\nPROJ", "DYN+CD+CLUES", "REFS", "", false},
-		{"picks and references grow, so they are once blocks", `{` + base + `,"skills":{"result":{"skillIds":["a"],"prompt":"+SK","picked":"<available_skills>\nA\n</available_skills>"}},"project":{"result":""},"refs":{"result":"<referenced_objects>\nRULES\n\nCARDS\n\nMORE\n</referenced_objects>"}}`,
-			"BASE+GUIDE+SK", "DYN+CLUES", "<available_skills>\nA\n</available_skills>|<reference_rules>\nRULES\n</reference_rules>|<referenced_objects>\nCARDS\n\nMORE\n</referenced_objects>", "", false},
+			"BASE+GUIDE+SK+CH\n\nPROJ", "DYN+CD", "<time_clues>\nCLUES\n</time_clues>|REFS", "", false},
+		{"picks, time clues and references are once blocks", `{` + base + `,"skills":{"result":{"skillIds":["a"],"prompt":"+SK","picked":"<available_skills>\nA\n</available_skills>"}},"project":{"result":""},"refs":{"result":"<referenced_objects>\nRULES\n\nCARDS\n\nMORE\n</referenced_objects>"}}`,
+			"BASE+GUIDE+SK", "DYN", "<available_skills>\nA\n</available_skills>|<time_clues>\nCLUES\n</time_clues>|<reference_rules>\nRULES\n</reference_rules>|<referenced_objects>\nCARDS\n\nMORE\n</referenced_objects>", "", false},
 		{"an ACP agent's references stay in its prompt", `{` + base + `,"skills":{"result":{"skillIds":["a"],"prompt":"+SK","picked":""}},"project":{"result":"PROJ"},"refs":{"result":"REFS"}}`,
-			"BASE+GUIDE+SK\n\nPROJ\n\nREFS", "DYN+CLUES", "", "", true},
+			"BASE+GUIDE+SK\n\nPROJ\n\nREFS", "DYN", "<time_clues>\nCLUES\n</time_clues>", "", true},
 		{"no skills picked, empty card and refs, no channel", `{` + base + `,"skills":{"result":{"skillIds":[],"prompt":"+SK"}},"project":{"result":""},"refs":{"result":""}}`,
-			"BASE+GUIDE", "DYN+CLUES", "", "", false},
+			"BASE+GUIDE", "DYN", "<time_clues>\nCLUES\n</time_clues>", "", false},
 		{"skills fell back", `{` + base + `,"skills":{"fallback":"x"},"project":{"result":""},"refs":{"result":""}}`, "", "", "", "skills", false},
 		{"refs not asked", `{` + base + `,"skills":{"result":{"skillIds":[],"prompt":""}},"project":{"result":""}}`, "", "", "", "refs", false},
 		{"channel fell back", `{` + base + `,"skills":{"result":{"skillIds":[],"prompt":""}},"channel":{"fallback":"x"},"project":{"result":""},"refs":{"result":""}}`, "", "", "", "channel", false},

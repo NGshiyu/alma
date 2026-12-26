@@ -161,7 +161,12 @@ func ComposeHead(prompt, guide *jsonx.Object, acp bool) (*Head, string) {
 		sys += cs
 		dyn += cd
 	}
-	dyn += clues
+	// Today's time clues change only when a date is written somewhere, so they
+	// go in once, like the skills: in the dynamic context every message of the
+	// user carried the same few thousand characters again (postmortem 613).
+	if clues = strings.TrimSpace(clues); clues != "" {
+		once = append(once, "<time_clues>\n"+clues+"\n</time_clues>")
+	}
 	for _, k := range []string{"project", "refs"} {
 		v, ok := sectionResult(prompt, k)
 		s, isStr := v.(string)

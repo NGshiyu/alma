@@ -29604,7 +29604,7 @@ ${memoryList}`;
         // objects mentioned) stays out of the system prompt, which is in front
         // of the whole history: once blocks of the dynamic context (turnContext.ts).
         const onceContext: string[] = [];
-        // Today's time clues: dynamic context, after the channel's (turn-guide.ts).
+        // Today's time clues (turn-guide.ts): a once block, before the references.
         let turnClues = '';
         const turnGuide = async (framed?: { result?: { prompt: string; clues?: string }; fallback?: string }) => {
             const guide = await buildTurnGuide(guideRequest(), framed);
@@ -29708,7 +29708,11 @@ ${memoryList}`;
         // the on-demand group/channel directories in the dynamic context.
         const channelParts = await buildTurnChannel(opts?.source, goPrompt?.channel);
         systemPrompt += channelParts.system;
-        dynamicContext += channelParts.dynamic + turnClues;
+        dynamicContext += channelParts.dynamic;
+        // Said once, until they change: in the dynamic context every message of
+        // the user carried them again (postmortem 613; Go's ComposeHead).
+        turnClues = turnClues.trim();
+        if (turnClues) onceContext.push(`<time_clues>\n${turnClues}\n</time_clues>`);
 
         // References (双链): compact cards for every @-mentioned object on the
         // active path, plus the project's pinned references (workspace-level
