@@ -368,8 +368,9 @@ func hdcImageVersioned(url, src, home string) string {
 }
 
 type hdcVerE struct {
-	v  int64
-	at time.Time
+	v      int64
+	at     time.Time
+	asking bool
 }
 
 var (
@@ -378,28 +379,39 @@ var (
 )
 
 // hdcFileVer is the file's modification time and size folded together,
-// looked at again every two seconds; 0 when it isn't there.
+// looked at again every two seconds; 0 when it isn't there, and what it was
+// while its disk has not answered (slow_paths.go).
 var hdcFileVer = func(p string) int64 {
+	if pathForeign(p) {
+		return 0
+	}
 	hdcVerMu.Lock()
-	e, ok := hdcVerM[p]
-	hdcVerMu.Unlock()
-	if ok && time.Since(e.at) < 2*time.Second {
+	e := hdcVerM[p]
+	if e.asking || time.Since(e.at) < 2*time.Second {
+		hdcVerMu.Unlock()
 		return e.v
 	}
-	var v int64
-	if st, err := os.Stat(p); err == nil {
-		v = st.ModTime().UnixNano()/1e6 ^ st.Size()<<40
-		if v < 0 {
-			v = -v
-		}
-	}
-	hdcVerMu.Lock()
 	if len(hdcVerM) > 400 {
 		hdcVerM = map[string]hdcVerE{}
 	}
-	hdcVerM[p] = hdcVerE{v, time.Now()}
+	e.asking = true
+	hdcVerM[p] = e
 	hdcVerMu.Unlock()
-	return v
+	pathAsk(p, func() {
+		var v int64
+		if st, err := os.Stat(p); err == nil {
+			v = st.ModTime().UnixNano()/1e6 ^ st.Size()<<40
+			if v < 0 {
+				v = -v
+			}
+		}
+		hdcVerMu.Lock()
+		hdcVerM[p] = hdcVerE{v: v, at: time.Now()}
+		hdcVerMu.Unlock()
+	})
+	hdcVerMu.Lock()
+	defer hdcVerMu.Unlock()
+	return hdcVerM[p].v
 }
 
 // hdcImgMaxPx bounds a chat picture's width in pixels (a wide chat column

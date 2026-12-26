@@ -77,6 +77,7 @@ func hdcDeliverable(abs, cwd string) bool {
 type hdcCardsE struct {
 	files []string
 	at    time.Time
+	finds uint64 // pathLateFinds when it was made
 }
 
 type hdcReplyFilesKey struct {
@@ -111,7 +112,8 @@ func hdcReplyFiles(text, cwd, home string) []string {
 		}
 	}
 	hdcCardsMu.Unlock()
-	if ok && (len(e.files) > 0 || time.Since(e.at) < 5*time.Second) {
+	finds := pathLateFinds.Load()
+	if ok && e.finds == finds && (len(e.files) > 0 || time.Since(e.at) < 5*time.Second) {
 		return e.files
 	}
 	var files []string
@@ -125,7 +127,7 @@ func hdcReplyFiles(text, cwd, home string) []string {
 		hdcCardsPrev = hdcCardsM
 		hdcCardsM = make(map[hdcReplyFilesKey]hdcCardsE, 64)
 	}
-	hdcCardsM[key] = hdcCardsE{files, time.Now()}
+	hdcCardsM[key] = hdcCardsE{files, time.Now(), finds}
 	hdcCardsMu.Unlock()
 	return files
 }

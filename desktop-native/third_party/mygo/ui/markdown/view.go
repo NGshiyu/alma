@@ -97,6 +97,10 @@ type Options struct {
 	// is asked as often as InlineMath, and its answer kept while the
 	// paragraph is unchanged.
 	CodeLink func(code string) (dest, title string)
+	// CodeLinkRev, when set, is a number that changes when CodeLink may
+	// answer otherwise than before for the same code: its answers are
+	// asked for again (alma patch).
+	CodeLinkRev func() uint64
 	// InlineImage, when set, may make an object to show in place of the
 	// description of an image within text (not a paragraph of images
 	// alone), within text of size DIPs: it copies as its source. When it
@@ -277,6 +281,7 @@ type paraCache struct {
 	kind       parser.Kind
 	rev        uint32
 	base       spanStyle
+	linkRev    uint64 // Options.CodeLinkRev when made (alma patch)
 	ok         bool
 	p          para
 	// prefixed is the list marker and the first spans of the paragraph,
@@ -740,10 +745,15 @@ func (st *viewState) para(i int, base spanStyle) *para {
 	pc := &st.paras[i]
 	fade := st.paraFade(b)
 	fading := fade != nil && fade(max(b.End-1, b.Start)) < 1
-	if pc.ok && pc.start == b.Start && pc.end == b.End && pc.kind == b.Kind && pc.rev == b.Revision() && pc.base == base && !pc.p.fading && !fading && !b.Healed() {
+	var linkRev uint64
+	if st.o.CodeLinkRev != nil {
+		linkRev = st.o.CodeLinkRev()
+	}
+	if pc.ok && pc.linkRev == linkRev && pc.start == b.Start && pc.end == b.End && pc.kind == b.Kind && pc.rev == b.Revision() && pc.base == base && !pc.p.fading && !fading && !b.Healed() {
 		return &pc.p
 	}
 	pc.start, pc.end, pc.kind, pc.rev, pc.base, pc.ok = b.Start, b.End, b.Kind, b.Revision(), base, true
+	pc.linkRev = linkRev
 	sb := &st.sb
 	sb.block = i
 	sb.fade = fade

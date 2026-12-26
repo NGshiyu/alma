@@ -322,6 +322,7 @@ func (a *App) Attach(w *mygo.Window) {
 	// Start the UI stall watchdog in all modes (including client-only, where
 	// fa6PowerStart never runs because there is no local backend).
 	uiStallWatchStart()
+	a.watchLatePaths()
 }
 
 // SetBackendError shows why the backend could not start.
