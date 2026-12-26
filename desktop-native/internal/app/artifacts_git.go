@@ -140,6 +140,12 @@ type artGitState struct {
 	postMergeErr  string
 
 	sc ui.ScrollState
+	// contentY is where sc's content starts in the window, from the last
+	// frame; rowsSeen asks for a frame when an empty box is painted, and
+	// rowsBuilt counts the files' rows built (artGRows).
+	contentY  float32
+	rowsSeen  func(*ui.Painter, ui.Rect)
+	rowsBuilt int
 }
 
 func (st *artGitState) bind(a *App, s *artState) {
@@ -374,7 +380,9 @@ func (a *App) artGMain(c *ui.Context, p *theme.Palette, s *artState) {
 	}
 	canPR := st.worktree && st.gh != nil && st.gh.IsAuthenticated
 	ui.Scroll(c.Key("art-git-scroll")).TrackScroll(&st.sc).Grow(1).Shrink(1).MinHeight(0).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Padding(9.75).Gap(13).MinWidth(0).Children(func() {
+		in := ui.Column(c).FillWidth().Padding(9.75).Gap(13).MinWidth(0)
+		st.contentY = in.LayoutBounds().Y
+		in.Children(func() {
 			if canPR && st.wtBranch != "" {
 				a.artGPRSection(c, p, s)
 			}
