@@ -98,7 +98,7 @@ extension AppModel {
                 return
             } catch {
                 if attempt == 0 { try? await Task.sleep(for: .seconds(1)); continue }
-                return Self.couldNotAnswer(info, (error as? AgentError)?.message ?? error.localizedDescription)
+                return Self.couldNotAnswer(info, error.localizedDescription)
             }
         }
     }
