@@ -1787,6 +1787,8 @@ final class AgentsModel {
     /// list shows under its coordinator's row, not again beside it
     /// (X: Miaouqb5l).
     private(set) var swarms: [AgentSwarmTeam] = []
+    /// The Alma chats whose agents are herdr chats here, by GET /api/lead/all.
+    private(set) var almaLeads: [AgentAlmaLead] = []
     @ObservationIgnored private var swarmLoop: Task<Void, Never>?
     /// False once the computer's Alma turned GET /api/herdr/swarms away.
     @ObservationIgnored private var swarmsSupported = true
@@ -1829,6 +1831,8 @@ final class AgentsModel {
         // A legion commander's members, under its row too.
         if let l = try? await backend.get("/api/lead/all"), l.isOK {
             next += AgentSwarmTeam.leadTeams(l.json?["leads"])
+            let leads = AgentAlmaLead.all(l.json?["leads"])
+            if seq == swarmsSeq, leads != almaLeads { almaLeads = leads }
         }
         guard seq == swarmsSeq else { return }
         if next != swarms { swarms = next }

@@ -1568,6 +1568,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  list shows under its coordinator's row, not again beside it
      *  (X: Miaouqb5l). */
     var swarms by mutableStateOf<List<AgentSwarmTeam>>(emptyList()); private set
+    /** The Alma chats whose agents are herdr chats on this computer. */
+    var almaLeads by mutableStateOf<List<AgentAlmaLead>>(emptyList()); private set
+    internal fun devAlmaLeads(leads: JsonValue) { almaLeads = AgentAlmaLead.all(leads) }
     private var swarmLoop: Job? = null
     /** False once the computer's Alma turned GET /api/herdr/swarms away. */
     private var swarmsSupported = true
@@ -1609,6 +1612,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         val l = try { backend.get("/api/lead/all") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         if (l != null && l.isOK) next = next + AgentSwarmTeam.leadTeams(l.json?.get("leads"))
         if (seq != swarmsSeq) return
+        if (l != null && l.isOK) AgentAlmaLead.all(l.json?.get("leads")).let { if (it != almaLeads) almaLeads = it }
         if (next != swarms) swarms = next
     }
 

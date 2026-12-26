@@ -238,6 +238,8 @@ private final class AgentsFrozenState {
     /// `swarmNest`, worked out once a render: nine parts of the list asked
     /// for it, each walking every tab (PM-393).
     var nest: [String: String] = [:]
+    /// Each chat to the Alma chat it goes under (AgentAlmaLead.over).
+    var leads: [String: AgentAlmaLead] = [:]
     /// What every row asks of the whole snapshot, worked out once a render
     /// (PM-376): a row reading the snoozed panes or Needs You itself scanned
     /// and sorted every pane, per row and again in its swipe and menu, so a
@@ -401,6 +403,8 @@ struct AgentsHomeView: View {
     /// Parent tabs whose child sessions were manually collapsed, per computer:
     /// one tab id per line.
     @AppStorage(MacScope.active("agents.foldedParents")) private var foldedParentsRaw = ""
+    /// The Alma leads folded or opened by hand (AgentAlmaLead.decodeFolds).
+    @AppStorage(MacScope.active("agents.leadFolds")) private var leadFoldsRaw = ""
     /// Measured leading inset of a List row's content from its cell edge,
     /// so the parent-child tree hairline in `listRowBackground` lines up
     /// under the lead's agent mark on every device (iPhone, iPad sidebar, Duo).
@@ -619,6 +623,7 @@ struct AgentsHomeView: View {
         }()
         let _ = frozen.index(snapshot, at: clock, needsYou: active ? agents?.needsYou ?? [] : nil)
         let _ = frozen.nest = workOutSwarmNest(snapshot)
+        let _ = frozen.leads = AgentAlmaLead.over(snapshot, fleet?.almaLeads ?? [], nest: frozen.nest)
         let hits = AgentSearch.terms(query).isEmpty ? nil : searchHits(snapshot, urgent: urgent)
         scrollingList(agents: agents, snapshot: snapshot, urgent: urgent, later: later, hits: hits)
         // A long press opens a row's menu, so dragging waits for Reorder.
@@ -1645,7 +1650,7 @@ struct AgentsHomeView: View {
 
     /// The rows of the open folders, from the top.
     private func treeLines(_ tree: FolderTree, snapshot: HerdrSnapshot, nest: [String: String]) -> [AgentLine] {
-        let closed = AgentAttention.decodeFoldedParents(treeFoldedRaw), parents = foldedParents
+        let closed = AgentAttention.decodeFoldedParents(treeFoldedRaw)
         var out: [AgentLine] = []
         func status(_ f: FolderTree) -> AgentStatus? {
             var best: AgentStatus?
@@ -1670,15 +1675,7 @@ struct AgentsHomeView: View {
                 if let line = AgentLine.folder(inside, .init(open: open, status: open ? nil : status(inside)), depth: depth) { out.append(line) }
                 if open { add(inside, depth + 1) }
             }
-            for id in f.rows {
-                guard let tab = snapshot.tab(id) else { continue }
-                let kids = visibleKids(tab, snapshot: snapshot, nest: nest, foldedParents: parents)
-                out += AgentLine.of(tab, id: tab.agentsRowID, kids: kids).map { line in
-                    var line = line
-                    line.depth = depth
-                    return line
-                }
-            }
+            out += lines(f.rows.compactMap(snapshot.tab), id: \.agentsRowID, snapshot: snapshot, nest: nest, led: "tree:" + f.key, depth: depth)
         }
         add(tree, 0)
         return out
@@ -1727,14 +1724,14 @@ struct AgentsHomeView: View {
             Section {
                 let tabs = snapshot.tabs(in: ws, sortedBy: chatSort).filter { !pins.contains($0.id) && nest[$0.id] == nil && (editMode.isEditing || snz[$0.id] == nil) }
                 // Reordering moves tabs: their further agents wait.
-                let rows = lines(tabs, id: \.agentsRowID, snapshot: snapshot, nest: nest, alone: editMode.isEditing)
+                let rows = lines(tabs, id: \.agentsRowID, snapshot: snapshot, nest: nest, alone: editMode.isEditing, led: editMode.isEditing ? nil : ws.id)
                 ForEach(rows) { line in
                     lineRow(line, snapshot: snapshot)
                         .moveDisabled(!line.isChat)
                 }
                     // Drag to reorder, in herdr's own order only.
                     .onMove(perform: chatSort == .herdr ? { from, to in
-                        let (from, to) = AgentLine.chatMove(rows, from: from, to: to)
+                        let (from, to) = AgentLine.chatMove(rows, from: from, to: to, in: tabs)
                         move(tabs, from: from, to: to)
                     } : nil)
                 if starting == ws.id {
@@ -1790,7 +1787,7 @@ struct AgentsHomeView: View {
         let open = sidebarSelection?.wrappedValue
         Section {
             if !workingFolded {
-                ForEach(lines(split.working, id: \.agentsRowID, snapshot: snapshot, nest: nest)) { line in
+                ForEach(lines(split.working, id: \.agentsRowID, snapshot: snapshot, nest: nest, led: "working")) { line in
                     lineRow(line, snapshot: snapshot, dimmed: !line.isChat || route(for: line.tab, in: snapshot) != open, foldKey: "working")
                 }
             }
@@ -1818,7 +1815,7 @@ struct AgentsHomeView: View {
             let folded = foldBinding(section)
             Section {
                 if !folded.wrappedValue {
-                    ForEach(lines(tabs, id: \.agentsRowID, snapshot: snapshot, nest: nest)) { line in
+                    ForEach(lines(tabs, id: \.agentsRowID, snapshot: snapshot, nest: nest, led: key)) { line in
                         lineRow(line, snapshot: snapshot, time: snapshot.knowsTimes, foldKey: key)
                     }
                 }
@@ -1889,6 +1886,7 @@ struct AgentsHomeView: View {
             pinnedFolded = false
             return Self.pinRowID(tab.id)
         }
+        openLead(over: tab.id)
         if treeOn {
             openTree(around: tab.id, snapshot)
         } else if !byWorkspace {
@@ -1937,6 +1935,7 @@ struct AgentsHomeView: View {
         }
         let section = AgentTimeSection.of(snapshot.tab(tab).flatMap { snapshot.lastActive(of: $0) }, now: clock)
         foldBinding(section).wrappedValue = false
+        openLead(over: tab)
         scrollTarget = Self.rowID(tab)
     }
 
@@ -1982,12 +1981,53 @@ struct AgentsHomeView: View {
         }
     }
 
-    /// The rows of a section: each chat and what shows under it.
-    private func lines(_ tabs: [HerdrTab], id: KeyPath<HerdrTab, String>, snapshot: HerdrSnapshot, nest: [String: String], alone: Bool = false) -> [AgentLine] {
-        let folded = foldedParents
-        return tabs.flatMap { tab in
-            AgentLine.of(tab, id: tab[keyPath: id], kids: alone ? .empty : visibleKids(tab, snapshot: snapshot, nest: nest, foldedParents: folded))
+    /// The rows of a section: each chat and what shows under it. With `led`,
+    /// the section's own name, the chats of one Alma chat stand together
+    /// under a row that names it. `depth`: how deep in the Tree style.
+    private func lines(_ tabs: [HerdrTab], id: KeyPath<HerdrTab, String>, snapshot: HerdrSnapshot, nest: [String: String], alone: Bool = false, led: String? = nil, depth: Int? = nil) -> [AgentLine] {
+        let folded = foldedParents, leads = led == nil ? [:] : frozen.leads
+        let placed = depth != nil
+        func chat(_ tab: HerdrTab, _ depth: Int?) -> [AgentLine] {
+            AgentLine.of(tab, id: tab[keyPath: id], kids: alone ? .empty : visibleKids(tab, snapshot: snapshot, nest: nest, foldedParents: folded), depth: depth, placed: placed)
         }
+        if leads.isEmpty { return tabs.flatMap { chat($0, depth) } }
+        let folds = AgentAlmaLead.decodeFolds(leadFoldsRaw)
+        return AgentAlmaLead.units(tabs, leads).flatMap { unit -> [AgentLine] in
+            guard let lead = unit.lead, let first = unit.tabs.first else { return unit.tabs.flatMap { chat($0, depth) } }
+            let open = !(folds[lead.id] ?? app.foldLeadThreads)
+            // Folded, the chat on screen and one waiting on you still show.
+            let shown = open ? unit.tabs : unit.tabs.filter {
+                snapshot.status(of: $0) == .blocked || (sidebarSelection != nil && route(for: $0, in: snapshot) == sidebarSelection?.wrappedValue)
+            }
+            let working = !open && unit.tabs.contains { snapshot.status(of: $0) == .working }
+            let head = AgentLine(id: "lead:\(led ?? ""):\(lead.id)", tab: first, kids: .empty,
+                                 kind: .lead(lead, unit.tabs.count, .init(open: open, status: working ? .working : nil)), depth: depth)
+            return [head] + shown.flatMap { chat($0, (depth ?? 0) + 1) }
+        }
+    }
+
+    private func toggleLead(_ id: String, open: Bool) {
+        Haptics.selection()
+        var folds = AgentAlmaLead.decodeFolds(leadFoldsRaw)
+        folds[id] = open
+        withAnimation(reduceMotion ? nil : Motion.snappy) { leadFoldsRaw = AgentAlmaLead.encodeFolds(folds) }
+    }
+
+    /// Opens the lead's row a chat is folded under, so that its own is in sight.
+    private func openLead(over tabID: String) {
+        guard let lead = frozen.leads[tabID] else { return }
+        var folds = AgentAlmaLead.decodeFolds(leadFoldsRaw)
+        guard folds[lead.id] ?? app.foldLeadThreads else { return }
+        folds[lead.id] = false
+        leadFoldsRaw = AgentAlmaLead.encodeFolds(folds)
+    }
+
+    private func leadContent(_ lead: AgentAlmaLead, count: Int, _ state: AgentLine.FolderState, inset: CGFloat) -> some View {
+        AgentFolderRow(name: lead.title, symbol: "person.2", count: count, open: state.open, status: state.status) { toggleLead(lead.id, open: state.open) }
+            .padding(.horizontal, rowInset)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("herdrList")).minX - inset } action: { x in
+                if abs(listContentX - x) > 0.5 { listContentX = x }
+            }
     }
 
     /// A chat's row by itself.
@@ -2007,24 +2047,25 @@ struct AgentsHomeView: View {
         let route: String? = switch line.kind {
         case .chat: route ?? self.route(for: tab, in: snapshot)
         case .kid(let pane, _): AgentRoute.pane(pane.id)
-        case .fold, .folder: nil
+        case .fold, .folder, .lead: nil
         }
         let inset = CGFloat(line.depth ?? 0) * AgentFolderRow.step
         let role: KidTreeRole? = switch line.kind {
         case .chat: hasKids ? .parent : nil
         case .kid(_, let role): role
         case .fold: .last
-        case .folder: nil
+        case .folder, .lead: nil
         }
         // The rule under a row starts past the tree while the tree goes on.
         let indented = hasKids || role == .middle
         let dimmed = dimmed && (line.kid == nil || route != sidebarSelection?.wrappedValue)
         return HStack(spacing: 0) {
             switch line.kind {
-            case .chat: tabContent(tab, snapshot: snapshot, route: route ?? "", snippet: snippet, time: time, kids: kids, placed: line.depth != nil)
+            case .chat: tabContent(tab, snapshot: snapshot, route: route ?? "", snippet: snippet, time: time, kids: kids, placed: line.placed)
             case .kid(let pane, _): kidContent(pane, inset: inset)
             case .fold: kidFoldContent(tab, count: kids.folded, inset: inset)
             case .folder(let folder, let state): folderContent(folder, state, inset: inset)
+            case .lead(let lead, let count, let state): leadContent(lead, count: count, state, inset: inset)
             }
         }
             .padding(.leading, inset)
@@ -2066,7 +2107,9 @@ struct AgentsHomeView: View {
                         .tint(Theme.Swipe.neutral)
                 }
             } } }
-            .contextMenu { if let pane = line.kid, pane.canSetPermission { permissionMenu(for: pane) } else if isChat { Deferred {
+            .contextMenu { if let pane = line.kid, pane.canSetPermission { permissionMenu(for: pane) } else if let lead = line.lead, lead.here {
+                Button("Open Chat", systemImage: "bubble.left") { app.requestedThreadId = lead.id }
+            } else if isChat { Deferred {
                 let found = agents?.pr(for: tab, in: snapshot)
                 let pr = found.map { PRTarget(pr: $0.target.pr, pane: $0.target.pane, agents: $0.agents) }
                 if let snoozedPane = snoozedPanes(in: snapshot)[tab.id], let sr = snoozedPane.scheduledResume, let agents {
@@ -2222,7 +2265,8 @@ struct AgentsHomeView: View {
 
     /// A folder of the Tree style.
     private func folderContent(_ folder: FolderTree, _ state: AgentLine.FolderState, inset: CGFloat) -> some View {
-        AgentFolderRow(folder: folder, open: state.open, status: state.status) { toggleFolder(folder.key) }
+        AgentFolderRow(name: folder.name, symbol: !folder.machine.isEmpty ? "desktopcomputer" : state.open ? "folder" : "folder.fill", count: folder.count,
+                       open: state.open, status: state.status) { toggleFolder(folder.key) }
             .padding(.horizontal, rowInset)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("herdrList")).minX - inset } action: { x in
                 if abs(listContentX - x) > 0.5 { listContentX = x }
@@ -3510,7 +3554,9 @@ private struct KidFoldRow: View {
 /// A folder of the Tree style: opens and closes in place. Closed, it says
 /// how many chats it holds, and whether one waits on you or works.
 struct AgentFolderRow: View {
-    let folder: FolderTree
+    let name: String
+    let symbol: String
+    let count: Int
     let open: Bool
     var status: AgentStatus?
     let toggle: () -> Void
@@ -3524,11 +3570,11 @@ struct AgentFolderRow: View {
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: 8) {
-                Image(systemName: !folder.machine.isEmpty ? "desktopcomputer" : open ? "folder" : "folder.fill")
+                Image(systemName: symbol)
                     .font(.subheadline)
                     .foregroundStyle(Theme.Text.secondary)
                     .frame(width: Self.icon)
-                Text(folder.name)
+                Text(name)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.Text.primary)
                     .lineLimit(1)
@@ -3540,7 +3586,7 @@ struct AgentFolderRow: View {
                     } else if let status {
                         AgentStatusDot(status: status)
                     }
-                    Text("\(folder.count)")
+                    Text("\(count)")
                         .font(.footnote)
                         .monospacedDigit()
                         .foregroundStyle(Theme.Text.secondary)
@@ -3555,7 +3601,7 @@ struct AgentFolderRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(folder.name)
+        .accessibilityLabel(name)
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .accessibilityIdentifier("agentsFolder")
     }
@@ -4729,6 +4775,8 @@ struct AgentLine: Identifiable {
         case fold
         /// A folder of the Tree style, which has no chat of its own.
         case folder(FolderTree, FolderState)
+        /// The Alma chat the ones after it work for, and how many they are.
+        case lead(AgentAlmaLead, Int, FolderState)
     }
 
     struct FolderState {
@@ -4741,12 +4789,15 @@ struct AgentLine: Identifiable {
     let tab: HerdrTab
     let kids: KidVisibility
     let kind: Kind
-    /// How deep it stands in the Tree style; nil in every other list.
+    /// How many steps in it stands, under folders and Alma leads.
     var depth: Int?
+    /// Under its folder in the Tree style, which its row then doesn't name.
+    var placed = false
 
     var isChat: Bool { if case .chat = kind { true } else { false } }
     var isFold: Bool { if case .fold = kind { true } else { false } }
     var kid: HerdrPane? { if case .kid(let pane, _) = kind { pane } else { nil } }
+    var lead: AgentAlmaLead? { if case .lead(let lead, _, _) = kind { lead } else { nil } }
 
     private static let noTab = HerdrTab(.object(["tab_id": .string(""), "workspace_id": .string("")]))
 
@@ -4755,21 +4806,24 @@ struct AgentLine: Identifiable {
     }
 
     /// The chat's row, then its agents' and the one that opens the rest.
-    static func of(_ tab: HerdrTab, id: String, kids: KidVisibility) -> [AgentLine] {
-        var out = [AgentLine(id: id, tab: tab, kids: kids, kind: .chat)]
+    static func of(_ tab: HerdrTab, id: String, kids: KidVisibility, depth: Int? = nil, placed: Bool = false) -> [AgentLine] {
+        var out = [AgentLine(id: id, tab: tab, kids: kids, kind: .chat, depth: depth, placed: placed)]
         for (i, pane) in kids.shown.enumerated() {
             let role = KidTreeRole.child(index: i, count: kids.shown.count, hasFoldRow: kids.folded > 0)
-            out.append(AgentLine(id: "kid:" + tab.id + ":" + pane.id, tab: tab, kids: kids, kind: .kid(pane, role)))
+            out.append(AgentLine(id: "kid:" + tab.id + ":" + pane.id, tab: tab, kids: kids, kind: .kid(pane, role), depth: depth))
         }
-        if kids.folded > 0 { out.append(AgentLine(id: "kid-fold:" + tab.id, tab: tab, kids: kids, kind: .fold)) }
+        if kids.folded > 0 { out.append(AgentLine(id: "kid-fold:" + tab.id, tab: tab, kids: kids, kind: .fold, depth: depth)) }
         return out
     }
 
-    /// A drag over `lines` as one over the chats alone: a chat let go among
-    /// another's agents lands after that chat.
-    static func chatMove(_ lines: [AgentLine], from: IndexSet, to offset: Int) -> (from: IndexSet, to: Int) {
-        func chats(before i: Int) -> Int { lines.prefix(i).count(where: \.isChat) }
-        return (IndexSet(from.filter { lines.indices.contains($0) && lines[$0].isChat }.map(chats(before:))), chats(before: offset))
+    /// A drag over `lines` as one over `tabs`, the section's chats in herdr's
+    /// order: a chat let go among another's agents lands after that chat. A
+    /// lead's chats stand together and may be folded away, so where it lands
+    /// goes by the chat it is let go above, not by how many are.
+    static func chatMove(_ lines: [AgentLine], from: IndexSet, to offset: Int, in tabs: [HerdrTab]) -> (from: IndexSet, to: Int) {
+        func place(_ line: AgentLine) -> Int? { line.isChat || line.lead != nil ? tabs.firstIndex { $0.id == line.tab.id } : nil }
+        let to = lines.dropFirst(offset).lazy.compactMap(place).first
+        return (IndexSet(from.filter { lines.indices.contains($0) && lines[$0].isChat }.compactMap { place(lines[$0]) }), to ?? tabs.count)
     }
 }
 

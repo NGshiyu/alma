@@ -290,6 +290,16 @@ struct AgentFleet {
         return out
     }
 
+    /// The Alma chats with agents in this list. Only the computer this app
+    /// has open can show one (its chats have no scope).
+    var almaLeads: [AgentAlmaLead] {
+        members.flatMap { m in
+            m.scope == nil ? m.model.almaLeads : m.model.almaLeads.map {
+                AgentAlmaLead(id: HerdrScope.scoped($0.id, m.scope), title: $0.title, panes: $0.panes.map { HerdrScope.scoped($0, m.scope) }, here: false)
+            }
+        }
+    }
+
     var startable: [AgentKind] {
         let sets = members.map { Set($0.model.startable) }
         let all = sets.reduce(Set<AgentKind>()) { $0.union($1) }

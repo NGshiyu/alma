@@ -588,6 +588,28 @@ fun AgentsHomeView(
         foldedFoldersRaw = encoded.orEmpty()
         me.yetone.alma.support.PairingScoped.set(FOLDED_FOLDERS_KEY, app.pairing?.id, encoded)
     }
+    /** The Alma leads folded or opened by hand; the others go by the
+     *  computer's setting. */
+    var leadFoldsRaw by remember(app.pairing?.id) {
+        mutableStateOf(me.yetone.alma.support.PairingScoped.get(LEAD_FOLDS_KEY, app.pairing?.id))
+    }
+    val leadFolds = remember(leadFoldsRaw) { AgentAlmaLead.decodeFolds(leadFoldsRaw) }
+    fun foldLead(id: String, folded: Boolean) {
+        val encoded = AgentAlmaLead.encodeFolds(leadFolds + (id to folded))
+        leadFoldsRaw = encoded
+        me.yetone.alma.support.PairingScoped.set(LEAD_FOLDS_KEY, app.pairing?.id, encoded)
+    }
+    val foldLeadDefault = app.foldLeadThreads
+    /** The chats that work for an Alma chat, gathered under a row of its own. */
+    val leadRows = LeadRows(
+        snapshot, AgentAlmaLead.over(snapshot, agents?.almaLeads.orEmpty(), nest),
+        AgentKidFold.openTab(openRoute, snapshot)?.let { AgentAttention.home(it, nest) },
+    ) { leadFolds[it] ?: foldLeadDefault }
+    /** Opens the lead's row a chat is folded under, so that its own is in sight. */
+    fun openLead(tabID: String) {
+        val lead = leadRows.over[tabID] ?: return
+        if (leadRows.folded(lead.id)) foldLead(lead.id, false)
+    }
     /** The chats' folders, in the workspaces' order and each one's chats in
      *  theirs; what has a section of its own (Pinned, Later, Snoozed) isn't here. */
     val folderTree: FolderTree? = if (!treeOn || editing) null else {
@@ -843,6 +865,7 @@ fun AgentsHomeView(
         if (workspaceID == null && selected != column.id) select(column.id)
         val section = AgentTimeSection.of(snapshot.tab(tabID)?.let { snapshot.lastActive(it) }, clock)
         setFolded(section, false)
+        openLead(tabID)
         scrollTarget = "row-$tabID"
     }
     /** Where the pill takes you: Needs You when something waits there,
@@ -861,6 +884,7 @@ fun AgentsHomeView(
             if (pinnedFolded) { pinnedFolded = false; Defaults.set("agents.pinnedFolded", false) }
             return "pinned"
         }
+        openLead(tab.id)
         if (folderTree != null) {
             openTree(tab.id)
             return "tree-row-${tab.id}"
@@ -1573,6 +1597,40 @@ fun AgentsHomeView(
             }
         }
 
+        /** The Alma chat the rows after it work for. */
+        @Composable
+        fun leadRow(line: TreeLine.Lead, separator: Boolean, dimmed: Boolean = false) {
+            val lead = line.lead
+            Box(Modifier.graphicsLayer { alpha = if (dimmed) 0.55f else 1f }) {
+                AgentFolderRow(
+                    lead.title, "person.2", line.count, line.open, if (line.working) AgentStatus.Working else null, HomeMargin,
+                    // Another computer's chat isn't this app's to open here.
+                    if (lead.here) listOf(MenuItem("Open Chat", symbol = "bubble.left") { app.open(lead.id) }) else emptyList(),
+                ) { foldLead(lead.id, line.open) }
+                if (separator) HomeSeparator(Modifier.align(Alignment.BottomStart))
+            }
+        }
+
+        /** The rows of a section, a chat's or a lead's an item of its own. */
+        fun ledItems(
+            tabs: List<HerdrTab>, place: String, key: String, more: Boolean = false, dimmed: Boolean = false,
+            modifier: @Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Modifier,
+            row: @Composable (HerdrTab, separator: Boolean) -> Unit,
+        ) {
+            val lines = leadRows.lines(tabs, place)
+            lines.forEachIndexed { i, line ->
+                // The line down from a lead holds its chats together: no rules among them.
+                val separator = (i < lines.lastIndex || more) && line.depth == 0 && lines.getOrNull(i + 1)?.depth != 1
+                when (line) {
+                    is TreeLine.Lead -> item(line.key) { Column(modifier()) { leadRow(line, separator, dimmed) } }
+                    is TreeLine.Chat -> item("${key}row-${line.tab.id}") {
+                        Column(modifier().inFolders(line.depth, HomeMargin, Sys.separator)) { row(line.tab, separator) }
+                    }
+                    is TreeLine.Folder -> {}
+                }
+            }
+        }
+
         if (searching) {
             item("search") {
                 Column {
@@ -1691,14 +1749,18 @@ fun AgentsHomeView(
                 item("snoozed-end") { Spacer(foldingSection().height(18.dp)) }
             }
             if (folderTree != null) {
-                for (line in treeLines(folderTree, foldedFolders, snapshot)) when (line) {
+                for (line in treeLines(folderTree, foldedFolders, snapshot, leadRows)) when (line) {
                     is TreeLine.Folder -> item("tree-folder-" + line.folder.key) {
                         val ws = line.folder.space.takeIf { it.isNotEmpty() }?.let { snapshot.workspace(it) }
                         Box(foldingSection().inFolders(line.depth, HomeMargin, Sys.separator)) {
-                            AgentFolderRow(line.folder, line.open, line.status, HomeMargin, ws?.let { workspaceMenu(it) }.orEmpty()) {
+                            val symbol = if (line.folder.machine.isNotEmpty()) "desktopcomputer" else if (line.open) "folder" else "folder.fill"
+                            AgentFolderRow(line.folder.name, symbol, line.folder.count, line.open, line.status, HomeMargin, ws?.let { workspaceMenu(it) }.orEmpty()) {
                                 foldFolders(if (line.open) foldedFolders + line.folder.key else foldedFolders - line.folder.key)
                             }
                         }
+                    }
+                    is TreeLine.Lead -> item(line.key) {
+                        Box(foldingSection().inFolders(line.depth, HomeMargin, Sys.separator)) { leadRow(line, separator = false) }
                     }
                     is TreeLine.Chat -> item("tree-row-" + line.tab.id) {
                         Column(foldingSection().inFolders(line.depth, HomeMargin, Sys.separator)) {
@@ -1737,11 +1799,7 @@ fun AgentsHomeView(
                     item("ws-" + ws.id) {
                         HomeSectionHeader(header = wsHeader, pinned = wsPinned, menuItems = wsMenu, modifier = foldingSection())
                     }
-                    tabs.forEachIndexed { i, tab ->
-                        item("ws-${ws.id}-row-${tab.id}") {
-                            Column(foldingSection()) { unitRows(tab, separator = i < tabs.lastIndex || starting == ws.id) }
-                        }
-                    }
+                    ledItems(tabs, "ws-${ws.id}", "ws-${ws.id}-", more = starting == ws.id, modifier = { foldingSection() }) { tab, separator -> unitRows(tab, separator) }
                     if (starting == ws.id) {
                         item("ws-${ws.id}-starting") { StartingRow() }
                     }
@@ -1760,13 +1818,8 @@ fun AgentsHomeView(
                     }
                 }
                 if (!workingFolded) {
-                    working.forEachIndexed { i, tab ->
-                        item("working-row-${tab.id}") {
-                            val r = route(tab)
-                            Column(foldingSection().foldingRows(folds, "working")) {
-                                unitRows(tab, separator = i < working.lastIndex || starting != null, route = r, dimmed = true)
-                            }
-                        }
+                    ledItems(working, "working", "working-", more = starting != null, dimmed = true, modifier = { foldingSection().foldingRows(folds, "working") }) { tab, separator ->
+                        unitRows(tab, separator, route = route(tab), dimmed = true)
                     }
                 }
                 if (starting != null) {
@@ -1814,11 +1867,7 @@ fun AgentsHomeView(
                     }
                 }
                 if (!isFolded) {
-                    tabs.forEachIndexed { i, tab ->
-                        item("row-${tab.id}") {
-                            Column(foldingSection().foldingRows(folds, fk)) { unitRows(tab, separator = i < tabs.lastIndex, time = knowsTimes) }
-                        }
-                    }
+                    ledItems(tabs, fk, "", modifier = { foldingSection().foldingRows(folds, fk) }) { tab, separator -> unitRows(tab, separator, time = knowsTimes) }
                 }
                 item("sec-$fk-end") { Spacer(foldingSection().height(18.dp)) }
             }

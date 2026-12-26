@@ -1396,6 +1396,11 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             let (status, json) = DevLegionFixture.handle(method, path, body: body)
             return HTTPResponse(status: status, headers: ["content-type": "application/json"], body: json.encoded())
         }
+        // ALMA_DEV_HERDR_ALMA_LEAD=1: three of the chats work for an Alma chat.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ALMA_LEAD"] == "1", ["/api/lead/all", "/api/herdr/swarms"].contains(path) {
+            let lead: JSONValue = ["ref": "alma:release", "title": "Ship the spring release", "active": true, "children": ["herdr:p1", "herdr:p2", "herdr:p4"]]
+            return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: JSONValue.object(["leads": .array([lead]), "swarms": []]).encoded())
+        }
         // Lead links (ALMA_DEV_LEAD).
         if path.hasPrefix("/api/lead/") {
             let (status, json) = DevLeadFixture.enabled ? DevLeadFixture.handle(method, path, body: body) : (404, ["error": "Not found"])

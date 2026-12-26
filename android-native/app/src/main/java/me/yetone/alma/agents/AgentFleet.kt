@@ -229,6 +229,15 @@ class AgentFleet(
             for (m in members) for ((k, v) in AgentSwarmTeam.under(snapshotOf(m), m.model.swarms)) put(HerdrScope.scoped(k, m.scope), HerdrScope.scoped(v, m.scope))
         }
 
+    /** Every computer's Alma leads, by the ids the list knows. */
+    val almaLeads: List<AgentAlmaLead>
+        get() = members.flatMap { m ->
+            m.model.almaLeads.map { l ->
+                if (m.scope == null) l
+                else l.copy(id = HerdrScope.scoped(l.id, m.scope), panes = l.panes.map { HerdrScope.scoped(it, m.scope) }, here = false)
+            }
+        }
+
     val startable: List<AgentKind>
         get() {
             val all = members.flatMap { it.model.startable }.toSet()
