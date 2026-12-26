@@ -504,12 +504,21 @@ final class AgentLaunchPicker {
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var touched = false
     @ObservationIgnored private var permTouched = false
+    @ObservationIgnored private let listAccounts: @MainActor () -> [HerdrAccount]
+    /// The login last picked for this agent; `account` is it while the
+    /// computer still has it.
+    private var pickedAccount: String?
 
-    init(agent: AgentKind, defaults: UserDefaults = .standard, launch: AgentLaunch? = nil, load: (() async -> AgentLaunch?)? = nil, loadFull: (() async -> AgentLaunch?)? = nil) {
+    static func accountKey(_ agent: String) -> String { "herdr.account.\(agent)" }
+
+    init(agent: AgentKind, defaults: UserDefaults = .standard, launch: AgentLaunch? = nil, load: (() async -> AgentLaunch?)? = nil, loadFull: (() async -> AgentLaunch?)? = nil,
+         accounts: @escaping @MainActor () -> [HerdrAccount] = { [] }) {
         self.agent = agent
         self.defaults = defaults
         self.load = load
         self.loadFull = loadFull
+        listAccounts = accounts
+        pickedAccount = defaults.string(forKey: Self.accountKey(agent.rawValue))
         let savedPerm = AgentLaunchPick.savedPermissionMode(for: agent.rawValue, in: defaults)
         self.permissionMode = savedPerm
         self.pick.permissionMode = savedPerm
@@ -557,6 +566,10 @@ final class AgentLaunchPicker {
 
     var supportsPermissionMode: Bool { true }
     var effectivePermissionMode: String { permissionMode ?? launch?.defaultPermissionMode ?? "ask" }
+    /// The logins the new chat can start on besides the default one.
+    var accounts: [HerdrAccount] { listAccounts() }
+    /// The one it starts on; nil: the default.
+    var account: HerdrAccount? { pickedAccount.flatMap { id in accounts.first { $0.id == id } } }
     var shown: Bool { launch?.canPick == true || (supportsPermissionMode && launch?.defaultPermissionMode != nil) }
     var showsModel: Bool { launch?.canPickModel == true }
     /// The levels the picked model takes; empty hides the level picker.
@@ -635,6 +648,11 @@ final class AgentLaunchPicker {
         permissionMode = mode
         pick.permissionMode = mode
         AgentLaunchPick.savePermissionMode(mode, for: agent.rawValue, in: defaults)
+    }
+
+    func choose(account: HerdrAccount?) {
+        pickedAccount = account?.id
+        defaults.set(account?.id, forKey: Self.accountKey(agent.rawValue))
     }
 
     private func set(_ next: AgentLaunchPick) {

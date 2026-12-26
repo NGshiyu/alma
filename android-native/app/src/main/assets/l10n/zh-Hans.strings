@@ -1567,6 +1567,8 @@
 "Ask every time" = "每次确认";
 "Auto mode" = "自动模式";
 "Full access" = "完全授权";
+"Account" = "账号";
+"Default account" = "默认账号";
 "Confirm each tool call" = "每次操作前询问确认";
 "Claude decides when to ask" = "由 Claude 决定何时询问";
 "Skip all permission prompts" = "跳过所有权限询问";

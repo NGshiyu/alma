@@ -324,6 +324,29 @@ class AgentLaunchTest {
         assertNull(catalog(claude).currentEffort(null))
     }
 
+    /** The login picked is remembered per agent, also past a model pick, and
+     *  one the computer no longer has falls back to the default. */
+    @Test fun theAccountIsRememberedWhileTheComputerHasIt() {
+        val work = HerdrAccount.from(JsonValue.parse("""{"id":"a1","name":"Work","agent":"claude"}""")!!)!!
+        assertNull(HerdrAccount.from(JsonValue.parse("""{"id":"","name":"Work","agent":"claude"}""")!!))
+        var list = listOf(work)
+        fun choice(agent: AgentKind) = AgentLaunchChoice(agent, listAccounts = { list }) { null }
+        val c = choice(AgentKind.Claude).apply { devSet(catalog(claude)) }
+        assertNull(c.account)
+        c.chooseAccount(work)
+        c.chooseModel("haiku")
+        assertEquals(work, c.account)
+        assertEquals(work, choice(AgentKind.Claude).account)
+        assertNull(choice(AgentKind.Codex).account)
+        list = emptyList()
+        assertNull(c.account)
+        list = listOf(work)
+        c.chooseAccount(null)
+        assertNull(choice(AgentKind.Claude).account)
+        assertEquals("Claude (Work)", HerdrAccount.named("Claude", "Work"))
+        assertEquals("Claude", HerdrAccount.named("Claude", null))
+    }
+
     @Test fun theMenuNamesWhatTheAgentStartsOnInsteadOfDefault() = runBlocking {
         val c = catalog(claude.replace("\"models\":[", "\"current\":{\"model\":\"opus\",\"effort\":\"high\"},\"models\":["))
         val choice = AgentLaunchChoice(AgentKind.Claude) { c }

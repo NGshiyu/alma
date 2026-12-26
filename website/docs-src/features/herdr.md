@@ -57,6 +57,17 @@ The foot of the sidebar shows what each account has left, so you don't have to o
 
 To hide it, turn off **Quota left** under **Settings › General › Features to show**.
 
+## One agent, several accounts
+
+Claude Code and Codex can be signed in to several accounts on this computer at once. Add one under **Settings › General › Agent accounts** and give it a name. A new chat then lets you pick the account below the message box; on a phone it is in the **More** menu next to it.
+
+- The first time you start on a new account, the agent asks you to sign in, in its own terminal. Until you have, your message stays in the box and isn't sent.
+- Each account has a folder of its own with its sign-in, settings and conversations, so they don't affect each other. Folders you already made, like `~/.claude-*` or `~/.codex-*`, are listed when you add an account and can be used as they are.
+- A chat stays on the account it started on, also when it restarts, wakes up or is reopened from the archive.
+- Removing an account only takes it out of Alma. Its folder stays where it is.
+
+The agent signs in by itself, so no API key is needed. This needs Herdr Core, and works in workspaces on this computer.
+
 ## Workspaces and tabs
 
 Everything herdr has, Alma has too:

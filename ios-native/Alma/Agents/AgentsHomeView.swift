@@ -2751,7 +2751,8 @@ struct AgentsHomeView: View {
             AgentLaunchPicker(
                 agent: kind,
                 load: { await agents.launchOptions(kind, forWorkspace: ws.id, cwd: cwd, fast: true) },
-                loadFull: { await agents.launchOptions(kind, forWorkspace: ws.id, cwd: cwd, fast: false) }
+                loadFull: { await agents.launchOptions(kind, forWorkspace: ws.id, cwd: cwd, fast: false) },
+                accounts: { agents.accounts(kind, in: agents.snapshot.workspace(ws.id) ?? ws) }
             )
         }
         app.requestedThreadId = WorktreeCreations.shared.begin(
@@ -2766,7 +2767,7 @@ struct AgentsHomeView: View {
                 if let prompt {
                     let args = picker?.args ?? []
                     let perm = picker?.permissionMode ?? picker?.launch?.defaultPermissionMode
-                    return try await agents.newAgentTabAndPrompt(in: ws, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: perm, onStep: onStep)
+                    return try await agents.newAgentTabAndPrompt(in: ws, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: perm, account: picker?.account?.id, onStep: onStep)
                 }
                 guard let pane = try await agents.newAgentTab(in: ws, cwd: cwd, agent: agent, worktree: worktree, onStep: onStep) else { return nil }
                 return (pane, nil)

@@ -32,7 +32,8 @@ type ChatPane struct {
 	ScheduledResume *PaneScheduledResume
 	ScheduledSend   *PaneScheduledSend
 	Sleeping        bool
-	PermissionMode  string // "ask" | "auto" | "bypass" | ""
+	PermissionMode  string       // "ask" | "auto" | "bypass" | ""
+	Account         AgentAccount // the login its agent runs on
 	// From the snapshot: the tab's label and number, the workspace's label.
 	TabLabel       string
 	TabNumber      int
@@ -263,6 +264,7 @@ func ChatPaneOf(snap Snapshot, p Pane) ChatPane {
 		ScheduledSend:   p.ScheduledSend,
 		Sleeping:        p.Sleeping,
 		PermissionMode:  p.PermissionMode,
+		Account:         p.Account,
 	}
 	if t := snap.FindTab(p.TabID); t != nil {
 		cp.HasTab = true

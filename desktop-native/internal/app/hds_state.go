@@ -108,6 +108,7 @@ type hdsState struct {
 	sideHold           int
 	ob                 hdsOnboardState
 	versions           hdsAgentVersions
+	accounts           hdsAccounts
 	// migrateClosed: the hosts whose note about moving into Herdr Core
 	// the user closed (hds_migrate.go), read once from the prefs.
 	migrateClosed map[string]bool

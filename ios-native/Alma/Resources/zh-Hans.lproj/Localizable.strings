@@ -2072,6 +2072,10 @@
 "Confirm each tool call" = "每次操作前询问确认";
 "Claude decides when to ask" = "由 Claude 决定何时询问";
 "Skip all permission prompts" = "跳过所有权限询问";
+
+/* The login a new agent chat starts on */
+"Account" = "账号";
+"Default account" = "默认账号";
 "Update Alma on your computer to change permissions from here." = "请更新电脑上的 Alma 以在此切换权限模式。";
 "Lost touch with the computer while changing permissions for %@. Check the screen." = "为 %@ 切换权限时与电脑断开连接，请检查屏幕。";
 

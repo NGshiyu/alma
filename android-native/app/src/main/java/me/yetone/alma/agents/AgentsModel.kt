@@ -102,6 +102,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  /api/herdr/agents); null when it can't tell, or is an older Alma,
      *  and the menus list every kind. */
     var installed by mutableStateOf<Set<String>?>(null); private set
+    /** The further logins its Claude Code and Codex can start on, from the
+     *  same answer; empty on an older Alma. */
+    var accounts by mutableStateOf<List<HerdrAccount>>(emptyList()); private set
 
     /** The agents for a New Tab or New Workspace menu: the installed ones,
      *  every kind when that isn't known (Discord: flyingcrp). */
@@ -701,6 +704,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             }
             // Another phone or computer pinned or unpinned a chat or workspace.
             "pins" -> takePins(j)
+            "accounts" -> refreshAgents()
             // Another phone, computer or agent updated chat groups.
             "groups" -> j["groups"]?.obj?.let { takeGroups(it) }
             // Another phone or computer updated Later tabs.
@@ -1045,11 +1049,13 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
          *  on the new chat's page, AgentLaunch.kt). */
         args: List<String> = emptyList(),
         permissionMode: String? = null,
+        /** The login it starts on (HerdrAccount.id); null: the default. */
+        account: String? = null,
         onStep: ((WorktreeStep) -> Unit)? = null,
     ): CreatedTab? {
         // The computer runs it all when it can: a phone that goes to its
         // Home Screen while the agent starts no longer leaves half a chat.
-        launchOnComputer(workspace, cwd, agent, worktree, prompt, args, permissionMode, onStep)?.let { launched ->
+        launchOnComputer(workspace, cwd, agent, worktree, prompt, args, permissionMode, account, onStep)?.let { launched ->
             val paneID = launched.paneID ?: return null
             val promptError = launched.promptError
             if (promptError != null) {
@@ -1121,6 +1127,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         prompt: String,
         args: List<String>,
         permissionMode: String? = null,
+        account: String? = null,
         onStep: ((WorktreeStep) -> Unit)?,
     ): Launched? {
         val id = "launch-" + java.util.UUID.randomUUID().toString()
@@ -1132,6 +1139,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
         if (args.isNotEmpty()) fields += "args" to args
         if (!permissionMode.isNullOrEmpty()) fields += "permission_mode" to permissionMode
+        if (account != null) fields += "account" to account
         val body = JsonValue.of(*fields.toTypedArray())
         if (onStep != null) worktreeSteps[id] = onStep
         try {
@@ -1203,12 +1211,13 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  available shell"), which in a big repo takes seconds, so it's asked
      *  again until the prompt is up; the page opens meanwhile. A herdr or
      *  Mac without it, or a shell that never settles, gets the command typed. */
-    private suspend fun startAndWait(agent: AgentKind, paneID: String, fallbackOnTimeout: Boolean, args: List<String> = emptyList(), permissionMode: String? = null): String? {
+    private suspend fun startAndWait(agent: AgentKind, paneID: String, fallbackOnTimeout: Boolean, args: List<String> = emptyList(), permissionMode: String? = null, account: String? = null): String? {
         val name = agent.raw + "-" + java.util.UUID.randomUUID().toString().take(8).lowercase()
         var lastError: AgentError? = null
         val params = mutableMapOf<String, Any?>("name" to name, "kind" to agent.raw, "pane_id" to paneID)
         if (args.isNotEmpty()) params["args"] = args
         if (permissionMode == "ask" || permissionMode == "bypass") params["permission_mode"] = permissionMode
+        if (account != null) params["account"] = account
         for (attempt in 0 until 60) {
             try {
                 rpc("agent.start", params)
@@ -1223,7 +1232,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                 throw e
             }
         }
-        if (!fallbackOnTimeout && lastError != null && !lacksMethod(lastError)) throw lastError
+        // The bare command would start on the default login.
+        if (lastError != null && (account != null || (!fallbackOnTimeout && !lacksMethod(lastError)))) throw lastError
         rpc("pane.send_text", mapOf("pane_id" to paneID, "text" to (listOf(agent.raw) + args).joinToString(" ") { shellWord(it) }))
         rpc("pane.send_keys", mapOf("pane_id" to paneID, "keys" to listOf("enter")))
         if (!fallbackOnTimeout && lastError != null) {
@@ -1690,6 +1700,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         val r = try { backend.get("/api/herdr/agents") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         if (seq != agentsSeq || r == null || !r.isOK) return
         installed = r.json?.get("installed")?.array?.mapNotNull { it.string }?.toSet()?.takeIf { it.isNotEmpty() }
+        accounts = r.json?.get("accounts")?.array?.mapNotNull(HerdrAccount::from).orEmpty()
     }
 
     /** Reads the installed agents again for a menu just opened, so one

@@ -447,6 +447,11 @@ object AgentLaunchPrefs {
 
     fun save(agent: AgentKind, pick: AgentLaunchPick) = store.set(key(agent), if (pick.isDefault) null else pick.encoded())
 
+    /** The login last picked for the agent (HerdrAccount), by its id. */
+    fun loadAccount(agent: AgentKind): String? = store.get("herdr.account." + agent.raw)
+
+    fun saveAccount(agent: AgentKind, id: String?) = store.set("herdr.account." + agent.raw, id)
+
     fun savePermissionMode(agentRaw: String, mode: String) {
         if (mode != "ask" && mode != "bypass") return
         val k = keyForRaw(agentRaw)
@@ -502,6 +507,7 @@ interface AgentModelPicking {
 class AgentLaunchChoice(
     val agent: AgentKind,
     private val fetchFull: (suspend () -> AgentLaunchCatalog?)? = null,
+    private val listAccounts: () -> List<HerdrAccount> = { emptyList() },
     private val fetch: suspend () -> AgentLaunchCatalog?,
 ) : AgentModelPicking {
     /** What the computer offers; null until it answers (or if it can't). */
@@ -512,6 +518,12 @@ class AgentLaunchChoice(
     /** Explicit per-chat permission override ("ask" or "bypass"); null defers to the host default. */
     var permissionMode by mutableStateOf<String?>(AgentLaunchPrefs.loadPermissionMode(agent))
         private set
+    private var pickedAccount by mutableStateOf(AgentLaunchPrefs.loadAccount(agent))
+    /** The logins the chat can start on besides the default one. */
+    val accounts: List<HerdrAccount> get() = listAccounts()
+    /** The one it starts on; null: the default (also when the computer no
+     *  longer has the one last picked). */
+    val account: HerdrAccount? get() = pickedAccount?.let { id -> accounts.firstOrNull { it.id == id } }
     /** The user picked something here: an answer that arrives late doesn't
      *  overwrite it with the remembered one. */
     private var touched = false
@@ -618,6 +630,11 @@ class AgentLaunchChoice(
         val perm = permissionMode ?: AgentLaunchPrefs.loadPermissionMode(agent)
         pick = pick.copy(effort = e?.takeUnless { it == c.currentEffort(pick.model) }, permissionMode = perm)
         AgentLaunchPrefs.save(agent, pick)
+    }
+
+    fun chooseAccount(account: HerdrAccount?) {
+        pickedAccount = account?.id
+        AgentLaunchPrefs.saveAccount(agent, account?.id)
     }
 
     fun choosePermissionMode(mode: String) {

@@ -145,6 +145,29 @@ final class AgentLaunchTests: XCTestCase {
         XCTAssertEqual(again.args, ["--model", "my-proxy-model", "--effort", "high"])
     }
 
+    /// The login picked is remembered per agent, also past a model pick,
+    /// and one the computer no longer has falls back to the default.
+    func testTheAccountIsRememberedWhileTheComputerHasIt() throws {
+        let d = defaults()
+        let work = try XCTUnwrap(HerdrAccount(json(#"{"id":"a1","name":"Work","agent":"claude"}"#)))
+        XCTAssertNil(HerdrAccount(json(#"{"id":"","name":"Work","agent":"claude"}"#)))
+        var list = [work]
+        let p = AgentLaunchPicker(agent: .claude, defaults: d, launch: AgentLaunch(claude), accounts: { list })
+        XCTAssertNil(p.account, "the default login until one is picked")
+        p.choose(account: work)
+        p.choose(model: "haiku", custom: false)
+        XCTAssertEqual(p.account, work)
+        XCTAssertEqual(AgentLaunchPicker(agent: .claude, defaults: d, accounts: { list }).account, work)
+        XCTAssertNil(AgentLaunchPicker(agent: .codex, defaults: d, accounts: { list }).account, "per agent")
+        list = []
+        XCTAssertNil(p.account, "removed on the computer")
+        list = [work]
+        p.choose(account: nil)
+        XCTAssertNil(AgentLaunchPicker(agent: .claude, defaults: d, accounts: { list }).account)
+        XCTAssertEqual(HerdrAccount.named("Claude", on: "Work"), "Claude (Work)")
+        XCTAssertEqual(HerdrAccount.named("Claude", on: nil), "Claude")
+    }
+
     func testPickerLoadsOnceAndShowsNothingWithoutLaunch() async {
         var asked = 0
         let p = AgentLaunchPicker(agent: .grok, defaults: defaults()) {

@@ -42,6 +42,22 @@ enum class AgentStatus(val raw: String) {
 }
 
 @Immutable
+/** A further login of Claude Code or Codex kept on the computer, besides the
+ *  one it was set up with (`/api/herdr/agents`; the server's
+ *  herdr/accounts.go). Added on the desktop, in Settings → General. */
+data class HerdrAccount(val id: String, val name: String, val agent: String) {
+    companion object {
+        fun from(j: JsonValue): HerdrAccount? {
+            val id = j["id"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+            val name = j["name"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+            return HerdrAccount(id, name, j["agent"]?.string ?: return null)
+        }
+
+        /** An agent's name with the login it is on: "Claude (Work)". */
+        fun named(agent: String, account: String?): String = if (account == null) agent else "$agent ($account)"
+    }
+}
+
 data class HerdrWorkspace(
     val id: String,
     val label: String,
@@ -306,6 +322,8 @@ data class HerdrPane(
      *  auto mode), or "bypass" (full access). Null for unsupported agents or an
      *  older host. */
     val permissionMode: String? = null,
+    /** The login it runs on (HerdrAccount), by name; null on the default one. */
+    val accountName: String? = null,
     /** Provider/plan usage limit detected on this pane. */
     val usageLimit: HerdrUsageLimit? = null,
     /** Server-side scheduled auto-resume or manual snooze on this pane. */
@@ -425,6 +443,7 @@ data class HerdrPane(
                 machineID = j["machine_id"]?.string,
                 parentPaneID = j["parent_pane_id"]?.string?.takeIf { it.isNotEmpty() },
                 permissionMode = j["permission_mode"]?.string?.takeIf { it == "ask" || it == "auto" || it == "bypass" },
+                accountName = j["account"]?.get("name")?.string?.takeIf { it.isNotEmpty() },
                 usageLimit = HerdrUsageLimit.from(j["usage_limit"]),
                 scheduledResume = HerdrScheduledResume.from(j["scheduled_resume"]),
                 scheduledSend = HerdrScheduledSend.from(j["scheduled_send"]),

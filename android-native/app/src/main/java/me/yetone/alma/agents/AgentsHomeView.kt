@@ -672,6 +672,7 @@ fun AgentsHomeView(
                 AgentLaunchChoice(
                     agent = agent,
                     fetchFull = { model.launchCatalog(ws, agent, cwd, fast = false) },
+                    listAccounts = { model.accounts(snapshot.workspace(ws.id) ?: ws, agent) },
                 ) { model.launchCatalog(ws, agent, cwd, fast = true) }
             } else {
                 null
@@ -694,7 +695,7 @@ fun AgentsHomeView(
             ) { worktree, prompt, onStep ->
                 if (prompt != null) {
                     val perm = launch?.permissionMode ?: launch?.catalog?.defaultPermissionMode
-                    model.newAgentTabAndPrompt(ws, cwd, agent, worktree, prompt, launch?.args.orEmpty(), perm, onStep)
+                    model.newAgentTabAndPrompt(ws, cwd, agent, worktree, prompt, launch?.args.orEmpty(), perm, launch?.account?.id, onStep)
                 } else {
                     model.newAgentTab(ws, cwd, agent, worktree, onStep)?.let { CreatedTab(it) }
                 }

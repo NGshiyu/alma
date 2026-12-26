@@ -117,6 +117,9 @@ final class AgentsModel {
     /// /api/herdr/agents); nil when it can't tell, or is an older Alma,
     /// and the menus list every kind.
     private(set) var installed: Set<String>?
+    /// The further logins its Claude Code and Codex can start on, from the
+    /// same answer; empty on an older Alma.
+    private(set) var accounts: [HerdrAccount] = []
 
     /// Why the agent a new tab asked for didn't start (pane → the
     /// computer's words, e.g. it isn't installed on the machine the tab is
@@ -542,6 +545,8 @@ final class AgentsModel {
             }
         case "pins":
             takePins(j)
+        case "accounts":
+            Task { await loadAgents() }
         case "groups":
             takeGroups(j)
         case "later":
@@ -1188,10 +1193,10 @@ final class AgentsModel {
     /// open that tab instead of creating a second worktree.
     /// `args` follow the agent's command (AgentLaunch.args: the model and
     /// level picked on the new chat's page).
-    func newAgentTabAndPrompt(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], permissionMode: String? = nil, macScope: String? = MacScope.current, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
+    func newAgentTabAndPrompt(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], permissionMode: String? = nil, account: String? = nil, macScope: String? = MacScope.current, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
         // The computer runs it all when it can: a phone that goes to its
         // Home Screen while the agent starts no longer leaves half a chat.
-        if let launched = try await launchOnComputer(in: workspace, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: permissionMode, onStep: onStep) {
+        if let launched = try await launchOnComputer(in: workspace, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: permissionMode, account: account, onStep: onStep) {
             guard let paneID = launched.paneID else { return nil }
             if let promptError = launched.promptError {
                 startFailures[paneID] = promptError
@@ -1214,7 +1219,7 @@ final class AgentsModel {
             onStep?(WorktreeStep(step: "agent", detail: agent.shortName))
             do {
                 let startArgs = AgentLaunch.applyPermissionMode(permissionMode, to: args, agent: agent)
-                if let name = try await startAndWait(agent, in: paneID, args: startArgs, permissionMode: permissionMode, fallbackOnTimeout: false) {
+                if let name = try await startAndWait(agent, in: paneID, args: startArgs, permissionMode: permissionMode, account: account, fallbackOnTimeout: false) {
                     target = name
                 }
             } catch let e as CancellationError {
@@ -1261,7 +1266,7 @@ final class AgentsModel {
     /// to its Home Screen, or lost its link, picks up where it left off and
     /// never makes a second tab. nil: an older Alma without it (the phone
     /// runs the steps itself). A nil `paneID`: no tab was made.
-    private func launchOnComputer(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String], permissionMode: String? = nil, onStep: (@MainActor (WorktreeStep) -> Void)?) async throws -> (paneID: String?, promptError: String?, typed: Bool)? {
+    private func launchOnComputer(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String], permissionMode: String? = nil, account: String? = nil, onStep: (@MainActor (WorktreeStep) -> Void)?) async throws -> (paneID: String?, promptError: String?, typed: Bool)? {
         let id = "launch-" + UUID().uuidString.lowercased()
         var body: [String: JSONValue] = ["id": .string(id), "workspace_id": .string(workspace.id), "worktree": .bool(worktree), "prompt": .string(prompt)]
         if let cwd { body["cwd"] = .string(cwd) }
@@ -1271,6 +1276,7 @@ final class AgentsModel {
         }
         if !args.isEmpty { body["args"] = .array(args.map(JSONValue.string)) }
         if let permissionMode, !permissionMode.isEmpty { body["permission_mode"] = .string(permissionMode) }
+        if let account { body["account"] = .string(account) }
         if let onStep { worktreeSteps[id] = onStep }
         defer { worktreeSteps[id] = nil }
         var answered = false
@@ -1396,13 +1402,14 @@ final class AgentsModel {
     /// available shell"), which in a big repo takes seconds, so it's asked
     /// again until the prompt is up; the page opens meanwhile. A herdr or
     /// Mac without it, or a shell that never settles, gets the command typed.
-    private func startAndWait(_ agent: AgentKind, in paneID: String, args: [String] = [], permissionMode: String? = nil, fallbackOnTimeout: Bool) async throws -> String? {
+    private func startAndWait(_ agent: AgentKind, in paneID: String, args: [String] = [], permissionMode: String? = nil, account: String? = nil, fallbackOnTimeout: Bool) async throws -> String? {
         let name = "\(agent.rawValue)-\(UUID().uuidString.prefix(8).lowercased())"
         var params: [String: JSONValue] = ["name": .string(name), "kind": .string(agent.rawValue), "pane_id": .string(paneID)]
         if !args.isEmpty { params["args"] = .array(args.map(JSONValue.string)) }
         if let permissionMode, permissionMode == "ask" || permissionMode == "bypass" {
             params["permission_mode"] = .string(permissionMode)
         }
+        if let account { params["account"] = .string(account) }
         var lastError: AgentError?
         for attempt in 0..<60 {
             do {
@@ -1417,7 +1424,8 @@ final class AgentsModel {
                 break
             }
         }
-        if !fallbackOnTimeout, let lastError, !Self.lacksMethod(lastError) {
+        // The bare command would start on the default login.
+        if let lastError, account != nil || (!fallbackOnTimeout && !Self.lacksMethod(lastError)) {
             throw lastError
         }
         try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string(Self.typedCommand(agent, args: args))])
@@ -1887,6 +1895,8 @@ final class AgentsModel {
               let list = r.json?["installed"]?.array else { return }
         let kinds = Set(list.compactMap(\.string))
         installed = kinds.isEmpty ? nil : kinds
+        let logins = (r.json?["accounts"]?.array ?? []).compactMap(HerdrAccount.init)
+        if logins != accounts { accounts = logins }
     }
 
     private func loadPins() async {

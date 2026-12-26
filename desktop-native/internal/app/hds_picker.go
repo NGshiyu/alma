@@ -70,6 +70,7 @@ type hdsLaunchPref struct {
 	Model          string   `json:"model,omitempty"`
 	Effort         string   `json:"effort,omitempty"`
 	PermissionMode string   `json:"permissionMode,omitempty"`
+	Account        string   `json:"account,omitempty"`
 	Recent         []string `json:"recent,omitempty"`
 }
 

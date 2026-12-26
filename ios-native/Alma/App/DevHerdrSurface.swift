@@ -319,6 +319,11 @@ enum DevHerdrFixture {
             ["workspace_id": "w2", "label": "magpie", "tab_count": 2],
             ["workspace_id": "w3", "label": "website", "tab_count": 1],
         ]
+        // ALMA_DEV_HERDR_ACCOUNTS=1: a workspace of Herdr Core's, where Claude
+        // Code can start on a second login.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ACCOUNTS"] == "1" {
+            spaces.append(["workspace_id": "hc:w7", "label": "relay", "tab_count": 0])
+        }
         // ALMA_DEV_HERDR_SPACES=1: a Mac with many workspaces, for the
         // workspace styles (chips, cards, deck); one waits on you.
         // "deep" has them in folders of folders, for the tree.
@@ -1157,6 +1162,9 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
     /// `/effort` the computer takes (`mine/locked` it refuses); =old: an
     /// Alma, or an OpenCode, that can't switch it.
     static let openCode = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_OPENCODE"] ?? ""
+    /// ALMA_DEV_HERDR_ACCOUNTS=1: further logins of Claude Code and Codex,
+    /// and a workspace (hc:w7) whose new chats can start on them.
+    private static let accounts = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ACCOUNTS"] == "1"
     private var openCodeRuns: [String: JSONValue] = ["model": "claude-opus-5-5", "modelProvider": "work", "contextTokens": 48200]
     /// What the stand-in Mac's settings start as (ALMA_DEV_HERDR_FOLD).
     static let macSettings: [String: JSONValue] = {
@@ -1537,6 +1545,12 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             // A new chat's first message: what it starts with goes to the
             // prompt log, and it opens as p5.
             log(prompt: "launch " + (body.flatMap { JSONValue.parse($0) }?["args"]?.array ?? []).compactMap(\.string).joined(separator: " "))
+            json = ["state": "done", "pane_id": "p5"]
+        } else if Self.accounts, path == "/api/herdr/agents" {
+            json = ["installed": ["claude", "codex"],
+                    "accounts": [["id": "acc1", "name": "Work", "agent": "claude"], ["id": "acc2", "name": "Personal", "agent": "codex"]]]
+        } else if Self.accounts, path == "/api/herdr/launch" {
+            log(prompt: "launch on " + (body.flatMap { JSONValue.parse($0) }?["account"]?.string ?? "the default"))
             json = ["state": "done", "pane_id": "p5"]
         } else if path.hasPrefix("/api/herdr/models") {
             // A new chat's model and level (AgentModelButton), as a current

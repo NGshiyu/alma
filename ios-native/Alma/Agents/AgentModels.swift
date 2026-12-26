@@ -36,6 +36,28 @@ enum AgentStatus: String, Sendable, Comparable {
     }
 }
 
+/// A further login of Claude Code or Codex kept on the computer, besides
+/// the one it was set up with (`/api/herdr/agents`; the server's
+/// herdr/accounts.go). Added on the desktop, in Settings → General.
+struct HerdrAccount: Identifiable, Hashable, Sendable {
+    var id: String
+    var name: String
+    var agent: String
+
+    init?(_ j: JSONValue) {
+        guard let id = j["id"]?.string, !id.isEmpty, let name = j["name"]?.string, !name.isEmpty,
+              let agent = j["agent"]?.string else { return nil }
+        self.id = id
+        self.name = name
+        self.agent = agent
+    }
+
+    /// An agent's name with the login it is on: "Claude (Work)".
+    static func named(_ agent: String, on account: String?) -> String {
+        account.map { "\(agent) (\($0))" } ?? agent
+    }
+}
+
 struct HerdrWorkspace: Identifiable, Hashable, Sendable {
     var id: String
     var label: String
@@ -279,6 +301,8 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
     /// auto mode), or "bypass" (full access). Nil for unsupported agents or an
     /// older host.
     var permissionMode: String? = nil
+    /// The login it runs on (HerdrAccount), by name; nil on the default one.
+    var accountName: String? = nil
     /// Provider/plan quota limit detected on this pane.
     var usageLimit: HerdrUsageLimit?
     /// Server-side scheduled auto-resume or manual snooze on this pane.
@@ -315,6 +339,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         machineID = j["machine_id"]?.string
         parentPaneID = j["parent_pane_id"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         permissionMode = j["permission_mode"]?.string.flatMap { $0 == "ask" || $0 == "auto" || $0 == "bypass" ? $0 : nil }
+        accountName = j["account"]?["name"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         usageLimit = HerdrUsageLimit(j["usage_limit"])
         scheduledResume = HerdrScheduledResume(j["scheduled_resume"])
         scheduledSend = ScheduledSend(herdr: j["scheduled_send"])

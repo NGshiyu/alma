@@ -188,6 +188,10 @@ func (r *CallRouter) CallDirect(method string, params any, timeout time.Duration
 		return res, nil
 	}
 	if method == "agent.start" {
+		// Only Herdr Core's agents are started here, by Alma (startAgent).
+		if pane, _ := strAt(p, "pane_id"); paramStr(p, "account") != "" && !isCoreID(pane) {
+			return nil, &RPCError{Code: "invalid_params", Message: "accounts need Herdr Core"}
+		}
 		// OpenCode on a chosen model (opencode_model.go).
 		args, changed, err := r.opencodeStart(p)
 		if err != nil {

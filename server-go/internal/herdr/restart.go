@@ -513,7 +513,7 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 			if settingsCwd == "" && pane.foregroundCwd != nil {
 				settingsCwd = *pane.foregroundCwd
 			}
-			if sm := h.s.Runtime.CoreSource.ClaudeSettingsPerm(settingsCwd); sm == PermissionModeAuto || sm == PermissionModeBypass {
+			if sm := h.s.Runtime.CoreSource.ClaudeSettingsPerm(settingsCwd, h.s.Runtime.CoreSource.PaneAccount(paneID)); sm == PermissionModeAuto || sm == PermissionModeBypass {
 				flags = append([]string{"--permission-mode", "default"}, flags...)
 			}
 		}
@@ -560,6 +560,13 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 	}
 	if permissionMode != "" {
 		start.Set("permission_mode", permissionMode)
+	}
+	// A chat with a session comes back on the account that has it; one
+	// from before its first message only its terminal can tell.
+	if rt := h.s.Runtime; rt != nil && rt.CoreSource != nil && isCoreID(paneID) {
+		if x := rt.CoreSource.PaneAccount(paneID); x.Agent == agent {
+			start.Set("account", x.ID)
+		}
 	}
 	start.Set("timeout_ms", float64(startTimeoutMS))
 	for attempt := 1; ; attempt++ {
