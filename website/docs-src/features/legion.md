@@ -71,7 +71,7 @@ Click **Deploy** at the top right and write the task. First comes the **briefing
 
 ![The briefing: the map, a plan in three rounds, and one conflict](/legion/en-briefing.png)
 
-Once the scout has read the code, the commander shows its plan: the rounds, who does what, and roughly how long it takes and what it costs. When two members would change the same file, it is listed as a conflict and you decide who gets it. Until you click **Go**, nobody but the scout does anything; the squad bar says **To confirm** as long as the plan waits for you.
+Once the scout has read the code, the commander shows its plan: the rounds, who does what, and roughly how long it takes and what it costs. When two members would change the same file, it is listed as a conflict and you decide who gets it. Until you click **Go**, nobody but the scout does anything; the squad bar says **To confirm** as long as the plan waits for you. You click it once: when the plan changes during the battle, the rounds that have started stay and the commander carries on with the new plan.
 
 ### During the battle
 

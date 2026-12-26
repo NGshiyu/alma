@@ -927,7 +927,7 @@ func commanderBrief(op *Op, squad *Squad, members []commandUnit, almaLed bool) s
 	}
 	plan := "Plan. File the rounds as JSON: `alma legion plan --file - <<'EOF'` {\"rounds\":[{\"title\":\"Define the interfaces\",\"tasks\":[{\"callsign\":\"<callsign>\",\"what\":\"<its piece>\",\"area\":\"<folder>\",\"est\":<minutes>}]}, …], \"conflicts\":[{\"path\":\"<file or glob>\",\"callsigns\":[\"<a>\",\"<b>\"]}]} `EOF`. Name every file that several members will touch as a conflict."
 	if o.ConfirmBrief {
-		plan += " The user sees the briefing and confirms it: wait for the message that says go (it carries their choice for each conflict)."
+		plan += " The user sees the briefing and confirms it: wait for the message that says go (it carries their choice for each conflict). That go is asked for once: when the plan changes later, file it again and carry on without waiting."
 	}
 	if op.ScoutOnly {
 		plan += " This operation is scouting only: once the plan is filed, stop; nobody else starts."

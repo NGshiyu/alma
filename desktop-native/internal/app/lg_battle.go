@@ -564,9 +564,15 @@ func lgRoundRow(c *ui.Context, p *theme.Palette, i int, rd api.LegionRound) {
 	})
 }
 
+// lgConflictKey keeps a pick with its files: a plan filed again numbers
+// its conflicts anew, and the server refuses a choice that isn't one.
+func lgConflictKey(cf api.LegionConflict) string { return cf.ID + " " + cf.Path }
+
 func lgConflictPick(u *lgOpUI, cf api.LegionConflict) string {
-	if ch, ok := u.choices[cf.ID]; ok {
-		return ch
+	if ch, ok := u.choices[lgConflictKey(cf)]; ok {
+		if _, who, _ := strings.Cut(ch, ":"); ch == "ignore" || slices.Contains(cf.Callsigns, who) {
+			return ch
+		}
 	}
 	if cf.Choice != "" {
 		return cf.Choice
@@ -599,7 +605,7 @@ func (a *App) lgConflictRow(c *ui.Context, p *theme.Palette, u *lgOpUI, cf api.L
 			opts = append(opts, selOpt{"ignore", i18n.T("legion.conflict.ignore", "Leave it")})
 			for _, o := range opts {
 				if lgPill(c, p, "cfo-"+o.value, o.label, o.value == cur) {
-					u.choices[cf.ID] = o.value
+					u.choices[lgConflictKey(cf)] = o.value
 				}
 			}
 		})

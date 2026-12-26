@@ -7944,6 +7944,16 @@ Without --squad: the squad of the project this folder is in.`;
             const op = opFlag();
             return op || self ? { op, lead: op ? undefined : self } : null;
         };
+        // A plan filed again after the user's go: what it goes on with.
+        const replanned = (v, going) => {
+            const { op } = v;
+            const lines = [];
+            if (!v.next) lines.push('Every round in this plan has started already (a round with the title of one that started is that one). File new work as a round with a title of its own, or debrief (`alma legion debrief`).');
+            else if (!going) lines.push(`The plan changed; it needs no second go from the user. ${op.round ?? 0} of ${op.rounds.length} rounds have started. Next is round ${(op.round ?? 0) + 1}, "${v.next}": \`alma legion go\`.`);
+            const open = op.conflicts.filter(c => !c.choice);
+            if (open.length) lines.push(`Undecided: ${open.map(c => `${c.path} (${c.callsigns.map(cap).join(', ')})`).join('; ')}. Settle who changes what yourself, or ask the user (\`alma legion ask\`).`);
+            return lines.join('\n');
+        };
         const watchOut = v => {
             const op = v.op;
             const lines = [`${v.squad.name} · ${op.id} · ${op.phase ?? 'battle'}${op.paused ? ' · PAUSED' : ''}${op.rounds?.length ? ` · round ${op.round}/${op.rounds.length}` : ''} · $${(op.cost ?? 0).toFixed(2)}`];
@@ -7995,7 +8005,7 @@ Without --squad: the squad of the project this folder is in.`;
                     const baseTag = m.agent === 'alma' ? '' : ` @${m.base || 'local'}`;
                     console.log(`  ${cap(m.callsign).padEnd(10)} round ${m.round}${baseTag}${m.area ? `  [${m.area}]` : ''}`);
                 }
-                console.log(v.wait ? 'The user is reviewing the briefing. Wait for their go (it comes as a message); start nobody meanwhile.' : 'Start round 1: `alma legion round`.');
+                console.log(v.wait ? 'The user is reviewing the briefing. Wait for their go (it comes as a message); start nobody meanwhile.' : v.changed ? replanned(v) : 'Start round 1: `alma legion round`.');
             }
             return;
         }
@@ -8056,11 +8066,18 @@ Without --squad: the squad of the project this folder is in.`;
                     console.log('The user is reviewing the briefing. Wait for their go (it comes as a message), then run `alma legion go` again; start nobody meanwhile.');
                     return;
                 }
+                if (v.changed) {
+                    const said = replanned(v, true);
+                    if (said) console.log(said);
+                    if (!v.next) process.exit(1);
+                }
             }
             const o = await call('POST', '/api/legion/round', r);
             console.log(`Round ${o.round}: ${o.title}`);
             const briefs = new Map();
-            for (const t of plan?.rounds?.[o.round - 1]?.tasks ?? []) if (t && typeof t.brief === 'string' && t.brief.trim()) briefs.set(String(t.callsign).toLowerCase(), t.brief.trim());
+            // By its title: the rounds that had started may be in the plan or not.
+            const filed = plan?.rounds?.find(x => String(x?.title ?? '').trim() === o.title);
+            for (const t of filed?.tasks ?? []) if (t && typeof t.brief === 'string' && t.brief.trim()) briefs.set(String(t.callsign).toLowerCase(), t.brief.trim());
             let failed = 0;
             for (const t of o.tasks) {
                 const text = briefs.get(String(t.callsign).toLowerCase()) ?? (t.brief || t.what);

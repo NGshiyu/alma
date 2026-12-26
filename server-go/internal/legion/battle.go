@@ -405,7 +405,7 @@ func parsePlan(raw any, callsigns []string) (*parsedPlan, error) {
 			if err != nil {
 				return nil, err
 			}
-			task := PlanTask{Callsign: c, What: s(field(t, "what"), 2000), Brief: s(field(t, "brief"), 12_000), Area: s(field(t, "area"), 200), Base: s(field(t, "base"), 80)}
+			task := PlanTask{Callsign: c, What: s(field(t, "what"), 2000), Brief: s(field(t, "brief"), 20_000), Area: s(field(t, "area"), 200), Base: s(field(t, "base"), 80)}
 			if est, ok := field(t, "est").(float64); ok && est > 0 {
 				task.Est = int(jsRound(est))
 			}
@@ -456,6 +456,52 @@ func parsePlan(raw any, callsigns []string) (*parsedPlan, error) {
 		out.Estimate = &givenEstimate{Minutes: num(e.Val("minutes")), Cost: num(e.Val("cost"))}
 	}
 	return out, nil
+}
+
+// replanned is the rounds of an operation whose plan is filed again after
+// its first started rounds: those stay as they are, with the new words for
+// them, and the rest of the new plan comes next. A plan may name the
+// started rounds again, or only what is left.
+func replanned(old []*Round, started int, plan []*Round) []*Round {
+	started = min(started, len(old))
+	out := slices.Clone(old[:started])
+	for i := 0; i < started && len(plan) > 0; i++ {
+		if !sameRound(out[i], plan[0]) {
+			continue
+		}
+		r := *plan[0]
+		r.StartedAt, r.EndedAt = out[i].StartedAt, out[i].EndedAt
+		out[i] = &r
+		plan = plan[1:]
+	}
+	return append(out, plan...)
+}
+
+// sameRound is whether a round of a new plan is one that has started: it
+// has its title, or the very same work. "Round 2" is no title: parsePlan
+// gives it to a round without one, by its place.
+func sameRound(a, b *Round) bool {
+	if strings.EqualFold(a.Title, b.Title) && !unnamedRE.MatchString(a.Title) {
+		return true
+	}
+	return len(a.Tasks) > 0 && slices.EqualFunc(a.Tasks, b.Tasks, func(x, y PlanTask) bool {
+		return x.Callsign == y.Callsign && x.What == y.What
+	})
+}
+
+var unnamedRE = lazyre.New(`(?i)^round \d+$`)
+
+// keepChoices is a new plan's conflicts with what the user already chose
+// for the same files.
+func keepChoices(old, plan []*Conflict) []*Conflict {
+	for _, c := range plan {
+		for _, o := range old {
+			if o.Path == c.Path && o.Choice != "" && isConflictChoice(o.Choice, c) {
+				c.Choice = o.Choice
+			}
+		}
+	}
+	return plan
 }
 
 var choiceRE = lazyre.New(`^(owner|first):([\p{L}\p{M}\p{N}-]+)$`)

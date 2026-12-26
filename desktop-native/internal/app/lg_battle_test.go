@@ -582,3 +582,19 @@ func TestLegionAsksAreFound(t *testing.T) {
 		t.Fatal("the battle did not open")
 	}
 }
+
+// A plan filed again numbers its conflicts anew: a pick stays with its
+// files, and one that is no choice there any more isn't sent.
+func TestLgConflictPickStaysWithItsFiles(t *testing.T) {
+	old := api.LegionConflict{ID: "c1", Path: "web/theme.css", Callsigns: []string{"bravo", "charlie"}}
+	u := &lgOpUI{choices: map[string]string{lgConflictKey(old): "owner:bravo"}}
+	if got := lgConflictPick(u, old); got != "owner:bravo" {
+		t.Error("the pick is gone:", got)
+	}
+	if got := lgConflictPick(u, api.LegionConflict{ID: "c1", Path: "go.mod", Callsigns: old.Callsigns, Choice: "ignore"}); got != "ignore" {
+		t.Error("the pick for other files counts here:", got)
+	}
+	if got := lgConflictPick(u, api.LegionConflict{ID: "c1", Path: old.Path, Callsigns: []string{"charlie", "delta"}}); got == "owner:bravo" {
+		t.Error("bravo has no part in it any more:", got)
+	}
+}

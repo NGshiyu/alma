@@ -1348,6 +1348,10 @@ func (s *Service) Scouted(b *jsonx.Object) (any, error) {
 type planView struct {
 	*OpView
 	Wait bool `json:"wait"`
+	// Changed is a plan filed again after the go; Next is the title of the
+	// round it goes on with, "" when every round in it has started.
+	Changed bool   `json:"changed,omitempty"`
+	Next    string `json:"next,omitempty"`
 }
 
 // Plan is the commander's plan: rounds, conflicts, estimate. It waits for
@@ -1379,18 +1383,28 @@ func (s *Service) Plan(b *jsonx.Object) (any, error) {
 		return nil, err
 	}
 	x := s.squadOf(op)
-	op.Rounds = parsed.Rounds
-	op.Conflicts = parsed.Conflicts
+	// A plan filed again after the go (the user sent notes, the work showed
+	// something new) changes what comes next. What was started stays, and it
+	// waits for nobody: the user's go is asked for once, before the first
+	// round, and the battle has no button for a second one.
+	fighting := op.Phase == "battle" && !op.ScoutOnly
+	changed := fighting && len(op.Rounds) > 0
+	op.Rounds = replanned(op.Rounds, op.Round, parsed.Rounds)
+	op.Conflicts = keepChoices(op.Conflicts, parsed.Conflicts)
 	var units []*Unit
 	for _, m := range op.Members {
 		if u := s.unit(m.UnitID); u != nil {
 			units = append(units, u)
 		}
 	}
-	est := estimate(parsed.Rounds, units, parsed.Estimate)
+	est := estimate(op.Rounds, units, parsed.Estimate)
 	op.Estimate = &est
+	// A member's round is the one it is in or the next it has work in.
 	first := map[string]int{}
-	for i, r := range parsed.Rounds {
+	for i, r := range op.Rounds {
+		if i+1 < op.Round {
+			continue
+		}
 		for _, t := range r.Tasks {
 			if _, ok := first[t.Callsign]; !ok {
 				first[t.Callsign] = i + 1
@@ -1431,11 +1445,11 @@ func (s *Service) Plan(b *jsonx.Object) (any, error) {
 	if x != nil {
 		confirm = x.Orders.ConfirmBrief
 	}
-	wait := op.ScoutOnly || confirm
+	wait := (op.ScoutOnly || confirm) && !fighting
 	if !wait {
 		op.Phase = "battle"
 	}
-	s.feed(op, "plan", s.commanderOf(op), "", dataOf("rounds", len(parsed.Rounds), "conflicts", len(parsed.Conflicts)), "")
+	s.feed(op, "plan", s.commanderOf(op), "", dataOf("rounds", len(op.Rounds), "conflicts", len(op.Conflicts)), "")
 	if wait && s.host.Notify != nil {
 		name := "Legion"
 		if x != nil {
@@ -1447,7 +1461,11 @@ func (s *Service) Plan(b *jsonx.Object) (any, error) {
 		s.host.Notify(op.Lead, name, cut(firstLine(op.Task), 120), d)
 	}
 	s.save()
-	return planView{s.opView(op), wait}, nil
+	next := ""
+	if changed && op.Round < len(op.Rounds) {
+		next = op.Rounds[op.Round].Title
+	}
+	return planView{s.opView(op), wait, changed, next}, nil
 }
 
 type roundTask struct {

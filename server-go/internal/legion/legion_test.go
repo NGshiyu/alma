@@ -1057,6 +1057,104 @@ func TestBattle(t *testing.T) {
 	}
 }
 
+// After the go nobody is asked for a second one: a plan filed again goes on
+// from the round under way (X: @Gordo_Cheung).
+func TestPlanAgainAfterTheGo(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	s := r.scaffold(obj("projectId", "p1"))
+	v, err := r.svc.Deploy(ctx, obj("squad", at(s, "id"), "task", "Ship it"))
+	opID := at(must(t, v, err), "op.id").(string)
+	file := func(plan string) any {
+		t.Helper()
+		v, err := r.svc.Plan(obj("op", opID, "plan", plan))
+		return must(t, v, err)
+	}
+	next := func() any {
+		t.Helper()
+		v, err := r.svc.NextRound(obj("op", opID))
+		return must(t, v, err)
+	}
+	// Before the go a new plan still waits for it.
+	for range 2 {
+		if p := file(battlePlan); at(p, "wait") != true || at(p, "changed") != nil {
+			t.Fatal(p)
+		}
+	}
+	if v, err := r.svc.Confirm(obj("op", opID, "choices", obj("c1", "owner:charlie"))); err != nil {
+		t.Fatal(v, err)
+	}
+	pushed := len(r.pushes)
+
+	// `alma legion go --plan` files the plan it waited with once more.
+	if p := file(battlePlan); at(p, "wait") != false || at(p, "next") != "Interfaces" || at(p, "op.phase") != "battle" ||
+		at(p, "op.conflicts.0.choice") != "owner:charlie" {
+		t.Fatal(p)
+	}
+	if rd := next(); at(rd, "title") != "Interfaces" {
+		t.Fatal(rd)
+	}
+	started := at(r.op(opID), "op.rounds.0.startedAt")
+
+	// Only what is left, with a round more; the started one stays.
+	p := file(`{"rounds":[{"title":"Build","tasks":[{"callsign":"delta","what":"pages, dark too","area":"web"}]},{"title":"Polish","tasks":[{"callsign":"charlie","what":"errors"}]}],"conflicts":[{"path":"web/theme.css","callsigns":["charlie","delta"]},{"path":"shared/types.ts","callsigns":["delta","charlie"]}]}`)
+	if at(p, "wait") != false || at(p, "changed") != true || at(p, "next") != "Build" || len(list(at(p, "op.rounds"))) != 3 ||
+		at(p, "op.round") != 1.0 || started == nil || at(p, "op.rounds.0.startedAt") != started {
+		t.Fatal(p)
+	}
+	if at(p, "op.conflicts.0.choice") != nil || at(p, "op.conflicts.1.choice") != "owner:charlie" {
+		t.Fatal(at(p, "op.conflicts"))
+	}
+	if rd := next(); at(rd, "round") != 2.0 || at(rd, "title") != "Build" || at(rd, "tasks.0.what") != "pages, dark too" {
+		t.Fatal(rd)
+	}
+	// The whole plan again, started rounds and all.
+	p = file(`{"rounds":[{"title":"interfaces","tasks":[{"callsign":"charlie","what":"API types"}]},{"title":"Build","tasks":[{"callsign":"delta","what":"pages"}]},{"title":"Release","tasks":[{"callsign":"charlie","what":"notes"}]}]}`)
+	if at(p, "next") != "Release" || len(list(at(p, "op.rounds"))) != 3 || at(p, "op.rounds.0.endedAt") == nil {
+		t.Fatal(p)
+	}
+	// Nothing new in it: the commander is told so, not sent into an error.
+	if p = file(`{"rounds":[{"title":"Build","tasks":[{"callsign":"delta","what":"pages"}]}]}`); at(p, "changed") != true || at(p, "next") != nil {
+		t.Fatal(p)
+	}
+	if len(r.pushes) != pushed {
+		t.Fatal("the user was called for a go they gave", r.pushes[pushed:])
+	}
+}
+
+func TestReplanned(t *testing.T) {
+	round := func(title, who, what string) *Round {
+		return &Round{Title: title, Tasks: []PlanTask{{Callsign: who, What: what}}}
+	}
+	titles := func(rs []*Round) string {
+		var out []string
+		for _, r := range rs {
+			out = append(out, r.Title+":"+r.Tasks[0].What)
+		}
+		return strings.Join(out, " ")
+	}
+	old := []*Round{round("Round 1", "bravo", "a"), round("Round 2", "bravo", "b"), round("Round 3", "bravo", "c")}
+	for _, c := range []struct {
+		started int
+		plan    []*Round
+		want    string
+	}{
+		{0, []*Round{round("X", "bravo", "x")}, "X:x"},
+		// Rounds without a title are named by their place, which says nothing.
+		{2, []*Round{round("Round 1", "bravo", "c2")}, "Round 1:a Round 2:b Round 1:c2"},
+		{2, []*Round{round("Round 1", "bravo", "a"), round("Round 2", "bravo", "b"), round("Round 3", "bravo", "c2")}, "Round 1:a Round 2:b Round 3:c2"},
+		{2, []*Round{round("Round 1", "bravo", "b"), round("Round 2", "bravo", "d")}, "Round 1:a Round 1:b Round 2:d"},
+		{9, nil, "Round 1:a Round 2:b Round 3:c"},
+	} {
+		if got := titles(replanned(old, c.started, c.plan)); got != c.want {
+			t.Errorf("%d started: %s, want %s", c.started, got, c.want)
+		}
+	}
+	if titles(old) != "Round 1:a Round 2:b Round 3:c" {
+		t.Error("the old plan was written to", titles(old))
+	}
+}
+
 func TestBusyCommanderGetsOneMessage(t *testing.T) {
 	r := newRig(t)
 	ctx := context.Background()
