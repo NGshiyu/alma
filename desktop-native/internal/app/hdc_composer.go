@@ -618,6 +618,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		if d.text == "" && len(d.atts) == 0 && len(d.cites) == 0 && d.quote == nil && !busy && !d.sending && len(st.Sending) == 0 {
 			sugs = herdr.ReplyChips(suggestion, ps.replies)
 		}
+		ghost := hdcGhost(d, sugs)
 		kept := hdcKeepOn(c, col, sugs, func(s string) string { return s }, hdcLeaveD)
 		// The row takes and gives back its room smoothly, the gap under it
 		// included: the chat above stands on it.
@@ -721,6 +722,10 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				})
 			})
 			ph := a.leadHerdrPlaceholder(i18n.T("herdr.composer.placeholder", "Message {{name}}", "name", pane.AgentName()), sel) // lead_ui.go
+			shown := ph
+			if ghost != "" {
+				shown = ghost + "   Tab ⇥" // as in Alma's composer (ux_sg_ghost.go)
+			}
 			// composer_expand.go: opened, Enter breaks the line
 			exp := cmpExpandHdc(ps.key)
 			expanded := a.cmpExpanded(exp)
@@ -735,7 +740,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			taBox := ui.Box(c.Key("ta-box")).FillWidth()
 			taBox.Children(func() { ta = ui.TextAreaBase(c.Key("ta"), &d.text) })
 			ta.Lines(1, 9).MinHeight(44).FillWidth().
-				Placeholder(ph).Label(ph).
+				Placeholder(shown).Label(ph).
 				PlaceholderColor(p.MutedForeground.Alpha(.6)).TextColor(p.Foreground).FontSize(textBody).LineHeight(1.5). // Alma's message size; Font Size zooms both
 				Padding(9.75, cmpExpandPad, 3.25, 13).Background(ui.Transparent).BorderWidth(0).
 				OnPaste(func(t string) bool { return a.hdcPaste(ps, d, t) }).
@@ -771,6 +776,11 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 							d.closed, d.closedAt = true, k.Text()
 							return true
 						}
+					}
+					if ghost != "" && k.Key == ui.KeyTab && k.Mods == 0 && k.Text() == "" {
+						k.SetText(ghost)
+						d.text, d.caret = ghost, utf8.RuneCountInString(ghost)
+						return true
 					}
 					if k.Key == ui.KeyEscape && k.Mods == 0 && d.edit != "" && !d.sending { // hdc_resend.go: Esc leaves the edit
 						hdcCancelEdit(d)
@@ -864,6 +874,16 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			artPrefDel(hdcDraftKey(ps.key))
 		}
 	}
+}
+
+// hdcGhost is the suggestion the empty box offers as its placeholder, Tab
+// putting it in: the first of the chips over it, as in Alma's own chats
+// (ux_sg_ghost.go, X: @eiyuuzaki2333).
+func hdcGhost(d *hdcDraft, sugs []string) string {
+	if len(sugs) == 0 || d.text != "" || d.edit != "" {
+		return ""
+	}
+	return strings.Join(strings.Fields(sugs[0]), " ")
 }
 
 // hdcInterrupts is whether a send stops the working agent first. Enter and
