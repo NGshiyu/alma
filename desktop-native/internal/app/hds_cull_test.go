@@ -30,6 +30,9 @@ func newHdsCullList(t *testing.T, panes int, margin float32) *hdsCullList {
 	// The workspace picked below is kept in the prefs: the next list would
 	// start with it, and have no rows to fade in.
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	// The feed's agents last moved on a fixed day: a week later they are in
+	// Earlier, which starts folded, and the list has next to no rows.
+	hdsPrefFlag("alma.herdr.earlierFolded", false)
 	f := herdrsynth.Feed{Panes: panes, Spaces: 6, Working: 4}
 	l := &hdsCullList{raw: hdsWire[map[string]any](f.Snapshot()), margin: margin}
 	ps := l.raw["panes"].([]any)
