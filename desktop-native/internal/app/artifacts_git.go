@@ -90,6 +90,9 @@ type artGitState struct {
 	detailBusy bool
 	detailFor  string
 	detailSc   ui.ScrollState
+	detailY    float32 // where detailSc's content starts in the window, last frame
+	detailXs   map[string]*ui.ScrollState // how far each file is scrolled sideways
+	fileSc     ui.ScrollState
 	detailJump string  // the file block to scroll to
 	// detailFiles is detail's diff parsed, once per detail (detailOf).
 	detailFiles []artGDiffFile
