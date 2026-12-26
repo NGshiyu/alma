@@ -40,8 +40,8 @@ android {
         minSdk = 28
         targetSdk = 36
         // Kept in step with the iOS app's MARKETING_VERSION.
-        versionCode = 716
-        versionName = "10.61"
+        versionCode = 717
+        versionName = "10.62"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
