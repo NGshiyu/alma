@@ -8,17 +8,22 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
+import me.yetone.alma.R
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.networking.HttpResponse
 import me.yetone.alma.networking.ThreadSocket
+import me.yetone.alma.pairing.PairingLink
 import me.yetone.alma.relay.RelayResponseHead
 import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.relay.TunnelBody
@@ -123,21 +128,51 @@ class ReplyFromNotificationTest {
         assertEquals("Couldn't send", card("t") { it.copy(unsent = true) }.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
     }
 
-    @Test fun onlyXiaomisIslandIsGivenThePicture() {
-        assertNull(LiveUpdate.face(context, "Google"))
-        assertNull(LiveUpdate.face(context, "samsung"))
-        val face = LiveUpdate.face(context, "Xiaomi")
-        assertEquals(192, face!!.width)
-        assertEquals(192, face.height)
-        // For looking at: the card as it would be there, in the open shade.
+    /** Xiaomi's card leaves out a button with a field: there "Reply" opens
+     *  the chat, its keyboard up. */
+    @Test fun whereTheCardHasNoFieldsReplyOpensTheChatToWriteIn() {
+        val card = ReplyKeepAlive.notification(context, ReplyLive("t-write", "Release notes", null, null, canReply = true), fields = false)
+        assertEquals(listOf("Stop", "Reply"), card.actions.map { it.title.toString() })
+        assertNull(card.actions[1].remoteInputs)
+        // Paired, or the app shows its pairing page and no chat.
+        ins.runOnMainSync {
+            app.pair(PairingLink(URI("http://127.0.0.1:9"), e2e = false, code = "test"))
+            app.useBackendForTesting(computer, live = live)
+        }
+        ActivityScenario.launch<AlmaActivity>(Intent(context, AlmaActivity::class.java)).use {
+            card.actions[1].actionIntent.send()
+            until("the chat is there, its field with the cursor") { app.openThreadModel("t-write")?.composerFocused == true }
+            until("the keyboard is up") { shell("dumpsys input_method").contains("mInputShown=true") }
+            Thread.sleep(1_000)
+            shot("reply-opens-chat")
+        }
+        ins.runOnMainSync { app.unpair() }
+    }
+
+    /** For looking at: the card as Xiaomi's phones get it, in the open shade. */
+    @Test fun theCardInTheShade() {
         val shade = context.getSystemService(NotificationManager::class.java)
-        shade.notify(77, NotificationCompat.Builder(context, card("t")).setLargeIcon(face).build())
-        until("it is shown") { shade.activeNotifications.any { it.id == 77 } }
-        ins.uiAutomation.executeShellCommand("cmd statusbar expand-notifications").close()
-        Thread.sleep(2_000)
-        val shot = ins.uiAutomation.takeScreenshot()
-        ins.uiAutomation.executeShellCommand("cmd statusbar collapse").close()
+        for (night in listOf(true, false)) {
+            shell("cmd uimode night " + if (night) "yes" else "no")
+            until("the look has changed") { (LiveUpdate.ink(context) == -1) == night }
+            val card = ReplyKeepAlive.notification(context, ReplyLive("t", "Release notes", null, null, canReply = true), fields = false)
+            assertEquals(if (night) 0xFFFFFFFF.toInt() else 0xFF1C1C1E.toInt(), card.color)
+            assertNull("one picture of Alma, at the left", card.getLargeIcon())
+            shade.notify(77, NotificationCompat.Builder(context, card).setSmallIcon(R.drawable.ic_stat_alma_line).build())
+            until("it is shown") { shade.activeNotifications.any { it.id == 77 } }
+            shell("cmd statusbar expand-notifications")
+            Thread.sleep(2_000)
+            shot(if (night) "card-dark" else "card-light")
+            shell("cmd statusbar collapse")
+            Thread.sleep(500)
+        }
+    }
+
+    private fun shell(command: String): String =
+        ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
+
+    private fun shot(name: String) {
         val dir = File(context.getExternalFilesDir(null), "island-shots").apply { mkdirs() }
-        File(dir, "shade.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File(dir, "$name.png").outputStream().use { ins.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

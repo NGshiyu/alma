@@ -11,8 +11,7 @@
 package me.yetone.alma.app
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
@@ -33,30 +32,34 @@ object LiveUpdate {
         })
     }
 
-    /** The mark in the chip, tinted by the system to one colour. Phone
-     *  makers draw the chip as a black island with white ink, where a mark
-     *  made for dark ink is a negative: white hair round a black face. There
-     *  it is mascot_still, white with dark lines: her shirt is white, so the
-     *  shoulders show too (the launcher's black dress is lost on the island
-     *  and leaves a head without a body). A Pixel's chip is
-     *  light with dark ink. */
-    internal fun mark(maker: String): Int =
-        if (maker.equals("Google", ignoreCase = true)) R.drawable.ic_stat_alma else R.drawable.ic_stat_alma_live
-
-    /** The picture beside the card's words: the app icon the user chose.
-     *  Only on Xiaomi's island, which puts the small mark there when there is
-     *  none, and cuts it off (Discord: jwaitq). Others show the app's icon by
-     *  themselves and would have it twice. */
-    fun face(c: Context, maker: String = Build.MANUFACTURER): Bitmap? {
-        if (!maker.equals("Xiaomi", ignoreCase = true)) return null
-        val res = AppIconManager.current.pickerDrawableRes
-        face?.let { (of, picture) -> if (of == res) return picture }
-        return runCatching {
-            val full = BitmapFactory.decodeResource(c.resources, res, BitmapFactory.Options().apply { inScaled = false; inSampleSize = 2 })
-            Bitmap.createScaledBitmap(full, FACE_PX, FACE_PX, true)
-        }.getOrNull()?.also { face = res to it }
+    /** The mark in the chip and on the card, tinted by the system to one
+     *  colour. Phone makers draw the chip as a black island with white ink,
+     *  where a mark made for dark ink is a negative: white hair round a black
+     *  face. There it is mascot_still, white with dark lines: her shirt is
+     *  white, so the shoulders show too (the launcher's black dress is lost on
+     *  the island and leaves a head without a body). A Pixel's chip is light
+     *  with dark ink. Xiaomi shows the same mark twice, in white ink on the
+     *  island and in dark ink in a circle at the left of the card: it gets
+     *  the app icon's outlines alone, which are the right way round in both
+     *  and stay inside the circle (Discord: jwaitq). */
+    internal fun mark(maker: String): Int = when {
+        maker.equals("Google", ignoreCase = true) -> R.drawable.ic_stat_alma
+        maker.equals("Xiaomi", ignoreCase = true) -> R.drawable.ic_stat_alma_line
+        else -> R.drawable.ic_stat_alma_live
     }
 
-    private const val FACE_PX = 192
-    @Volatile private var face: Pair<Int, Bitmap>? = null
+    /** Whether this phone leaves out a button that opens a field for words:
+     *  Xiaomi's card of a Live Update shows the plain ones only. */
+    internal fun hidesFields(maker: String = Build.MANUFACTURER, sdk: Int = Build.VERSION.SDK_INT): Boolean =
+        sdk >= 36 && maker.equals("Xiaomi", ignoreCase = true)
+
+    /** The card's circle, bar and buttons: white in the dark, near black in
+     *  the light. Without one the system takes the wallpaper's colour. */
+    internal fun ink(c: Context): Int {
+        val night = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        return if (night) 0xFFFFFFFF.toInt() else 0xFF1C1C1E.toInt()
+    }
+
+    /** Somebody has to answer. */
+    internal val WAITING = 0xFFFF9500.toInt()
 }

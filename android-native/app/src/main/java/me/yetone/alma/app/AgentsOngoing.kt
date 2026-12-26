@@ -240,7 +240,7 @@ class AgentsOngoing : Service() {
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
                 .setShowWhen(false)
-                .apply { if (s.blocked > 0) setColor(0xFFFF9500.toInt()) }
+                .setColor(if (s.blocked > 0) LiveUpdate.WAITING else LiveUpdate.ink(c))
                 .apply { if (timeoutMs != null) setTimeoutAfter(timeoutMs) }
                 .setContentIntent(PendingIntent.getActivity(c, NOTIFICATION_ID, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             if (s.active) LiveUpdate.request(b, L10n.tr(if (s.blocked > 0) "Needs you" else "Working"))
