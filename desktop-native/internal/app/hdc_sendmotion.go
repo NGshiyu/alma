@@ -12,7 +12,7 @@ import (
 // A message sent to an agent is one thing on screen from the press of Send
 // on: the bubble that comes up as it goes out is the one that stays when
 // the transcript has it, and the one that waits when the agent queues it
-// (postmortem/622). The store says which is which (herdr.ChatState.SentAs);
+// (postmortem/629). The store says which is which (herdr.ChatState.SentAs);
 // here is what the view keeps for it.
 
 // hdcFollow is how a chat read at its end moves up for what comes below:
@@ -106,6 +106,19 @@ func (m *hdcSendMotion) note(st *herdr.ChatState, working bool, now time.Time) {
 			delete(m.rows, id)
 		}
 	}
+}
+
+// asked is when the turn now at work was asked for, last being the last
+// message the transcript has. The agent is at work a moment before the
+// transcript has the message that set it to work, and last started the turn
+// before: its age stood in the bar for that moment (5:10, then 0:01).
+func (m *hdcSendMotion) asked(st *herdr.ChatState, last time.Time) time.Time {
+	for i := range st.Sending {
+		if it := &st.Sending[i]; m.rest[it.ID] && it.Time.After(last) {
+			last = it.Time
+		}
+	}
+	return last
 }
 
 func (m *hdcSendMotion) inQueue(text string, now time.Time) {

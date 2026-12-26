@@ -1,6 +1,6 @@
-# 622: A sent message was drawn three times
+# 629: A sent message was drawn three times
 
-2026-12-26 · Desktop (the phones follow)
+2026-12-26 and 27 · Desktop, iOS, Android
 
 ## What happened
 
@@ -44,6 +44,31 @@ bubble that lands in the transcript stays the element it was.
   agent.
 - A chat read at its end glides to its new end (`ScrollState.FollowTail`).
 
+On the phones the same, and what only showed when each frame was looked at:
+
+- The queue lets a message go before the transcript has it: Claude Code writes
+  the one line before the other. The chip waits up to 0.6 s for its row instead
+  of leaving an empty place.
+- The composer's words fly to the bubble, the bubble to the chip and the chip
+  to the row as one bubble drawn over the page (`BubbleHandover`, both phones).
+  A place that waits for it is hidden in the same pass that puts the bubble
+  there; hidden a pass later or earlier, there was one frame with both or none.
+- What leaves gets its words by value. A queue on its way out went on reading
+  the model, and its last chip took the next message's words.
+- One change of height has one spring. On Android the page, the band over the
+  composer and the queue each had their own, so the page went up and came down
+  again; now all three read one `PageWay`. On iOS the queue is anchored at its
+  foot (`FootAnchored`), since its top jumps when a chip goes.
+- Reply chips and Ship belong to the turn before: they don't come back under a
+  message on its way.
+- The bar over the composer counts from the message on its way. The agent is at
+  work before the transcript has it, and for that moment the bar showed the age
+  of the message before (all three clients).
+- iOS: the button that puts the keyboard away isn't drawn over the message just
+  sent.
+- With motion reduced the message stands in its new place at once. The queue
+  still floated up, and a chip faded next to the row it had become.
+
 Which message is which is told by the words, and only among what came after the
 send. Words the agent changed (a paste, a path) go to the oldest one still on
 its way, unless they are the words of a message that is queued.
@@ -55,9 +80,19 @@ resting agent, queued and taken in, two queued with one or both taken, one that
 joins others, two sent at once, one that fails. In each frame the message shows
 exactly once and nothing jumps by more than the spring's fastest step.
 
+Android: `SendMotionFramesTest` does the same on a device, once more with motion
+reduced, and `SendMotionTest` checks the model. iOS: `SendMotionTests` checks
+the model and the list, `HerdrSendMotionUITests` sends real messages against
+`ALMA_DEV_HERDR_ECHO=queue`; its frames were read by eye.
+
+## Not done
+
+A message that couldn't be sent still leaves the phones' chat without a motion
+of its own.
+
 ## Lesson
 
 When the same thing is drawn by several parts of the view in turn, the joint is
 where it looks broken, and each part's own test passes. Give it one identity
 first, then animate; and test the whole way from the press to the end, frame by
-frame.
+frame. Things that move for the same reason read the same spring.

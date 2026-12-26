@@ -81,7 +81,7 @@ type ChatState struct {
 	// SentAs is, by the id of an item or a queued message, the id in
 	// Sending it was shown under until it came: the view goes on with the
 	// message it has on screen rather than take it down and put up another
-	// (postmortem/622).
+	// (postmortem/629).
 	SentAs map[string]string
 }
 

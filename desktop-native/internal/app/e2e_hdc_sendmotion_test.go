@@ -3,7 +3,7 @@
 package app
 
 // What a sent message looks like from the press to its own row in the
-// transcript, frame by frame (postmortem/622): one bubble, moving once.
+// transcript, frame by frame (postmortem/629): one bubble, moving once.
 
 import (
 	"encoding/json"
