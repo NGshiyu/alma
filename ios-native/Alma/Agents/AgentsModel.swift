@@ -3244,8 +3244,19 @@ final class AgentChatModel {
         }
     }
 
-    private static func normalized(_ s: String) -> String {
-        s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    /// A message as compared, however the agent wrote it down: Claude Code
+    /// puts a paste (Alma sends anything of several lines as one) in
+    /// `<pasted_content id="…">` tags, and a message of only pictures has
+    /// `[Image #1]` where each path stood. Compared with those in, a page
+    /// never had a new chat's pasted first message, and its sent bubble
+    /// stayed under the real one for 20s — the message twice.
+    static func normalized(_ s: String) -> String {
+        var s = AgentQueuedStack.display(s)
+        if s.contains("uploads") {
+            s = s.replacing(/(?i)"[^"\n]*[\\\/]herdr[\\\/]uploads[\\\/][^"\n]*\.(?:png|jpe?g|gif|webp|heic)"|[^\s"]*[\\\/]herdr[\\\/]uploads[\\\/][^\s"]*\.(?:png|jpe?g|gif|webp|heic)/, with: " [Image] ")
+        }
+        if s.contains("[Image #") { s = s.replacing(/\[Image #\d+\]/, with: " [Image] ") }
+        return s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     private func replace(with list: [HerdrChatItem]) {

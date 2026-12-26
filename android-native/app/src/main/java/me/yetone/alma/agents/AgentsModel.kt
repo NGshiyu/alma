@@ -2780,12 +2780,6 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         @Volatile var recapsSupported = true
         const val CHAT_SILENCE_LIMIT_MS = 30_000L
         const val CHAT_UNTICKED_SILENCE_LIMIT_MS = 90_000L
-
-        /** Here, not beside [normalized]: the kept page's sent messages were
-         *  matched through it in `init`, where an instance property declared
-         *  below was still null — every chat opened from its kept page
-         *  crashed (X: @Orz_C). */
-        val wsSplitRe = Regex("\\s+")
     }
 
     /** Follows the transcript until the socket closes. Returns true when the
@@ -3054,16 +3048,14 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
      *  oldest one goes. */
     private fun arrived(text: String?) {
         if (sending.isEmpty()) return
-        val key = normalized(text ?: "")
-        val i = sending.indexOfFirst { normalized(it.text ?: "") == key }
+        val key = herdrSendKey(text)
+        val i = sending.indexOfFirst { herdrSendKey(it.text) == key }
         if (i >= 0) {
             sending = sending.filterIndexed { j, _ -> j != i }
         } else if (text != null) {
             sending = sending.drop(1)
         }
     }
-
-    private fun normalized(s: String): String = s.split(wsSplitRe).filter { it.isNotEmpty() }.joinToString(" ")
 
     private fun replace(all: List<HerdrChatItem>) {
         val seen = HashSet<String>()
@@ -3121,6 +3113,27 @@ sealed class HerdrSendOutcome {
     }
 }
 
+private val sendKeySpaces = Regex("\\s+")
+private val sendKeyUpload = Regex(
+    """"[^"\n]*[\\/]herdr[\\/]uploads[\\/][^"\n]*\.(?:png|jpe?g|gif|webp|heic)"|[^\s"]*[\\/]herdr[\\/]uploads[\\/][^\s"]*\.(?:png|jpe?g|gif|webp|heic)""",
+    RegexOption.IGNORE_CASE,
+)
+private val sendKeyPicture = Regex("""\[Image #\d+\]""")
+
+/** A message as compared, however the agent wrote it down: Claude Code puts a
+ *  paste (Alma sends anything of several lines as one) in `<pasted_content
+ *  id="…">` tags, and a message of only pictures has `[Image #1]` where each
+ *  path stood. Compared with those in, a page never had a new chat's pasted
+ *  first message, and its sent bubble stayed under the real one for 20s —
+ *  the message twice. (Up here, not in the class: a kept page's sent messages
+ *  are compared in its `init`, where a property declared below is null.) */
+internal fun herdrSendKey(text: String?): String {
+    var s = AgentQueued.display(text ?: "")
+    if ("uploads" in s) s = s.replace(sendKeyUpload, " [Image] ")
+    if ("[Image #" in s) s = s.replace(sendKeyPicture, " [Image] ")
+    return s.split(sendKeySpaces).filter { it.isNotEmpty() }.joinToString(" ")
+}
+
 /** The shown messages a fresh page doesn't have yet. A shown message is had
  *  by a user message of the same words after what the chat held when it was
  *  sent (anywhere in the page when it held nothing, or the page starts past
@@ -3130,14 +3143,12 @@ sealed class HerdrSendOutcome {
  *  bubble stayed at the bottom under the agent's work — the message twice. */
 internal fun herdrUnmatchedSends(sending: List<HerdrChatItem>, list: List<HerdrChatItem>, after: Map<String, String>): List<HerdrChatItem> {
     if (sending.isEmpty()) return sending
-    val ws = Regex("\\s+")
-    fun norm(s: String?) = (s ?: "").split(ws).filter { it.isNotEmpty() }.joinToString(" ")
     val used = HashSet<Int>()
     return sending.filter { s ->
         val anchor = after[s.id]?.let { a -> list.indexOfFirst { it.id == a } } ?: -1
-        val key = norm(s.text)
+        val key = herdrSendKey(s.text)
         val hit = (anchor + 1 until list.size).firstOrNull { i ->
-            i !in used && list[i].kind == HerdrChatItem.Kind.User && norm(list[i].text) == key
+            i !in used && list[i].kind == HerdrChatItem.Kind.User && herdrSendKey(list[i].text) == key
         }
         if (hit == null) true else { used.add(hit); false }
     }
