@@ -309,8 +309,13 @@ struct ScreenPrivacyScreen: Equatable {
     var state: ScreenPrivacyState?
     var asked = false
 
-    /// The computer can put the curtain up: the switch is shown.
-    var offered: Bool { state != nil && state != .unsupported }
+    /// The computer knows of the curtain: the switch is shown. Also where
+    /// it couldn't put it up, or a choice left on could never be seen or
+    /// turned off (Discord: SayaGoodBye); `failed` says so under it.
+    var offered: Bool { state != nil }
+
+    /// Asked for, and the computer couldn't put it up.
+    func failed(choice: Bool) -> Bool { choice && state == .unsupported }
 
     /// The switch reads off while someone at the computer has it lifted.
     func shown(choice: Bool) -> Bool { choice && state != .dismissed }
@@ -332,7 +337,7 @@ struct ScreenPrivacyScreen: Equatable {
     /// the computer's status says.
     mutating func flipped(_ on: Bool) {
         asked = true
-        guard let s = state, s != .unsupported else { return }
+        guard state != nil else { return }
         state = on ? .on : .off
     }
 }

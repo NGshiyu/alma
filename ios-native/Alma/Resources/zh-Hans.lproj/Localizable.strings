@@ -1510,6 +1510,7 @@
 "Virtual display" = "虚拟显示器";
 "Privacy screen" = "隐私屏";
 "Turned off at the computer" = "已在电脑上关闭";
+"This computer couldn’t turn on the privacy screen" = "这台电脑没能打开隐私屏";
 "Remote screen" = "远程屏幕";
 "Display size" = "显示器大小";
 "Larger text" = "大字";

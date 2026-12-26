@@ -419,10 +419,12 @@ private struct ScreenSessionSettings: View {
                 // the switch is (it was only in Settings, Discord: deepdream).
                 let fitError = fitPhone ? fitPhoneError : nil
                 let lifted = live.privacy.offered && live.privacy.state == .dismissed
-                if fitError != nil || lifted {
+                let failed = live.privacy.failed(choice: privacyScreen)
+                if fitError != nil || lifted || failed {
                     VStack(alignment: .leading, spacing: 4) {
                         if let fitError { Text(fitError) }
                         if lifted { Text("Turned off at the computer") }
+                        if failed { Text("This computer couldn’t turn on the privacy screen") }
                     }
                     .foregroundStyle(Theme.Palette.foreground2)
                 }

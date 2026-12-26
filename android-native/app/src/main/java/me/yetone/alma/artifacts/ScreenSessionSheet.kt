@@ -274,6 +274,9 @@ private fun SessionSettings(live: ScreenLiveModel) {
                 Haptics.selection(); live.setPrivacyScreen(it)
             }
             if (privacy == ScreenPrivacy.DISMISSED) T("Turned off at the computer", IosFont.footnote, SecondaryInk, Modifier.padding(bottom = 4.dp))
+            if (ScreenPrivacy.failed(ScreenPrivacyScreen.on, privacy)) {
+                T("This computer couldn’t turn on the privacy screen", IosFont.footnote, SecondaryInk, Modifier.padding(bottom = 4.dp))
+            }
         }
         if (live.hasPicture) {
             T("Quality", IosFont.subheadline.semibold, Theme.Text.primary, Modifier.padding(top = 8.dp, bottom = 4.dp))
