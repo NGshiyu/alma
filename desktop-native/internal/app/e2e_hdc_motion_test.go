@@ -596,14 +596,21 @@ func TestE2EHdcMotionQueued(t *testing.T) {
 	// along by what is now past the bottom, a few points, and no more.
 	stands := t1.before
 	stands.Y -= m.a.hdcSt().pane(hdcTestSelect(m.a)).scroll.MaxY
+	// It goes there in a glide.
+	last := t1.before.Y
 	for i, at := range t1.at {
-		if d := t1.rects[i].Y - stands.Y; t1.rects[i].X != stands.X || d < -.5 || d > .5 {
-			t.Errorf("queued added: the first moved at %v, %v→%v; want it at %v", at, t1.before, t1.rects[i], stands)
+		if y := t1.rects[i].Y; t1.rects[i].X != stands.X || y > last+.5 || y < stands.Y-.5 {
+			t.Errorf("queued added: the first moved at %v, %v→%v; want it to go to %v", at, t1.before, t1.rects[i], stands)
 			break
 		}
+		last = t1.rects[i].Y
 	}
+	if d := last - stands.Y; d > .5 {
+		t.Errorf("queued added: the first came to rest at %v, want %v", last, stands.Y)
+	}
+	// The second waits for the first to make room.
 	moPresence(t, "queued added", t2, false, func(at time.Duration) (float64, float64, float64) {
-		p := fmTween(220*time.Millisecond, fmEaseOutQuint, at)
+		p := fmTween(220*time.Millisecond, fmEaseOutQuint, max(0, at-hdcQueuedRoom))
 		return p, .97 + .03*p, 0
 	}, -1, time.Second)
 

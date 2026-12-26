@@ -78,6 +78,11 @@ type ChatState struct {
 	// first message shows at once, though the agent has written no
 	// transcript (chat_sending.go).
 	Sending []ChatItem
+	// SentAs is, by the id of an item or a queued message, the id in
+	// Sending it was shown under until it came: the view goes on with the
+	// message it has on screen rather than take it down and put up another
+	// (postmortem/622).
+	SentAs map[string]string
 }
 
 var (
@@ -598,7 +603,7 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) bool {
 			s.mustReplace = false
 		} else {
 			before := len(st.Items)
-			arrived := s.newUserTexts(page.Items)
+			arrived := s.newUserItems(page.Items)
 			st.Items = s.upserted(st.Items, page.Items)
 			s.arrivedLocked(st, arrived)
 			if len(st.Items) != before {
@@ -606,7 +611,7 @@ func (s *ChatStore) loadLatestPage(ctx context.Context, allowSince bool) bool {
 			}
 			s.end = max(s.end, page.End)
 		}
-		s.arrivedLocked(st, newQueuedTexts(st.Queued, queued))
+		s.arrivedLocked(st, newQueued(st.Queued, queued))
 		st.Queued = queued
 		s.hasServerTodos = hasServerTodos
 		if hasServerTodos {
@@ -705,7 +710,7 @@ func (s *ChatStore) follow(ctx context.Context) followResult {
 					s.end = int(end)
 				}
 				if len(fresh) > 0 {
-					arrived := s.newUserTexts(fresh)
+					arrived := s.newUserItems(fresh)
 					st.Items = s.upserted(st.Items, fresh)
 					s.arrivedLocked(st, arrived)
 					if extracted, ok := ExtractTodosFromItems(fresh); ok {
@@ -725,7 +730,7 @@ func (s *ChatStore) follow(ctx context.Context) followResult {
 			q := ParseQueued(j["queued"])
 			s.set(func(st *ChatState) {
 				s.missSince = time.Time{}
-				s.arrivedLocked(st, newQueuedTexts(st.Queued, q))
+				s.arrivedLocked(st, newQueued(st.Queued, q))
 				st.Queued = q
 			})
 		case "settings":

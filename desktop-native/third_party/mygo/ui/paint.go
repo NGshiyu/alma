@@ -402,9 +402,10 @@ func (p *Painter) element(e *node) {
 		// What scrolls with the content snaps its text in the content's space.
 		savedSnap, savedSnapX := p.snapY, p.snapX
 		if e.scrolls() {
-			p.snapY += float32(e.st.scrollY - e.scrollBase)
+			p.snapY += float32(e.st.scrollY-e.scrollBase) - e.lag
 			p.snapX += float32(e.scrollLeft())
 		}
+		p.snapY -= e.tailLag // alma patch
 		if e.ghosts {
 			// Elements leaving go under their siblings.
 			for c := e.first; c != nil; c = c.next {

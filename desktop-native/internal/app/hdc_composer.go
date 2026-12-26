@@ -614,10 +614,19 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		// Claude Code's own suggestion, then the replies the turn suggests
 		// (hdc_replies.go), as one row that wraps.
 		var sugs []string
-		if d.text == "" && len(d.atts) == 0 && len(d.cites) == 0 && d.quote == nil && !busy {
+		// None while a message is on its way: they answer the turn before
+		// it, and the box, empty the moment it goes, brought them back
+		// under it for as long as the send took.
+		if d.text == "" && len(d.atts) == 0 && len(d.cites) == 0 && d.quote == nil && !busy && !d.sending && len(st.Sending) == 0 {
 			sugs = herdr.ReplyChips(suggestion, ps.replies)
 		}
-		if kept := hdcKeepOn(c, col, sugs, func(s string) string { return s }, hdcLeaveD); len(kept) > 0 {
+		kept := hdcKeepOn(c, col, sugs, func(s string) string { return s }, hdcLeaveD)
+		// The row takes and gives back its room smoothly, the gap under it
+		// included: the chat above stands on it.
+		hdcRevealGap(c, "sugs-room", len(sugs) > 0, 6.5, func() {
+			if len(kept) == 0 {
+				return
+			}
 			fill := len(kept) == 1
 			ui.Row(c.Key("sugs")).FillWidth().Wrap().Gap(6.5).Children(func() {
 				for _, k := range kept {
@@ -634,7 +643,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					}
 				}
 			})
-		}
+		})
 		d.clearAsk(ps.sel.Pane.AgentStatus)
 		if d.err != "" {
 			ui.Text(c.Key("err"), d.err).FontSize(12).TextColor(p.Destructive).Padding(0, 3.25).TextAlign(ui.Start).FillWidth()
@@ -800,6 +809,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				a.cmp.hdcEdit = d // Esc leaves the edit (hdcEditEscape)
 			}
 			a.cmpExpandHeight(c, ta, exp, 44, false)
+			hdcSentShrink(taBox, ta, d, 44)
 			taBox.Children(func() { a.cmpExpandButton(c, p, taBox, card, ta, exp, 6.5) })
 			if d.focus {
 				ta.Focus()
@@ -897,10 +907,13 @@ func (a *App) hdcSendButton(c *ui.Context, p *theme.Palette, d *hdcDraft, workin
 		b.Scale(sc, sc)
 	}
 	b.Children(func() {
-		if d.sending {
-			hdcSpin(c, 11.375, fg)
-		} else {
-			ui.Icon(c, hdciArrowUpBold).Size(11.375, 11.375).TextColor(fg)
+		// The arrow gives way to the spinner in place, and back.
+		v := b.AnimateWith(hdcSpinKey{}, boolf(d.sending), hdcLeaveD, hdcEaseOut)
+		if v < 1 {
+			ui.Icon(c.Key("arrow"), hdciArrowUpBold).Size(11.375, 11.375).TextColor(fg).Opacity(1-v).Scale(1-.1*v, 1-.1*v)
+		}
+		if v > 0 {
+			ui.Box(c.Key("spin")).Absolute().Left(5.6875).Top(5.6875).Opacity(v).Children(func() { hdcSpin(c, 11.375, fg) })
 		}
 	})
 	if b.Clicked() && can {
@@ -1150,4 +1163,36 @@ func (a *App) hdcQuickCommands(ps *hdcPaneSt, pane herdr.ChatPane, builtins []he
 		}
 	}
 	return onModel, onCompact
+}
+
+type hdcShrinkKey struct{}
+
+// hdcShrinkSt is the message field as last built.
+type hdcShrinkSt struct {
+	filled bool
+	from   float32
+}
+
+// hdcSentShrink closes the field over the lines of a message that went,
+// from the height it had, rather than at once: box holds ta, one line of it
+// is base tall. Lines taken out by hand go at once, as in any field.
+func hdcSentShrink(box, ta ui.Element, d *hdcDraft, base float32) {
+	st := ui.Local(box, hdcShrinkKey{}, func() hdcShrinkSt { return hdcShrinkSt{} })
+	was := st.filled
+	st.filled = d.text != ""
+	if was && !st.filled && d.sending {
+		if h := ta.LayoutBounds().H; h > base+1 {
+			st.from = h
+			box.Jump(hdcShrinkKey{}, 0)
+		}
+	}
+	if st.from == 0 {
+		return
+	}
+	v := box.AnimateWith(hdcShrinkKey{}, 1, 240*time.Millisecond, hdcEaseOut)
+	if v >= 1 || st.filled {
+		st.from = 0
+		return
+	}
+	box.MinHeight(base + (st.from-base)*(1-v))
 }

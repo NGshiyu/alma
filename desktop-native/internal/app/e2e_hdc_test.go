@@ -67,6 +67,9 @@ var hdcFakeWsIcons string
 // hdcFakeWsIconPut is the last PUT /api/herdr/workspace-icons body.
 var hdcFakeWsIconPut atomic.Value
 
+// hdcE2EScreen, when set, changes what pane id's terminal shows.
+var hdcE2EScreen func(id, text string) string
+
 // hdcE2EFixture, when set, changes the fixture hdcE2ESetup serves.
 var hdcE2EFixture func(*hdcFixture)
 
@@ -189,6 +192,9 @@ func hdcFakeHerdr(t *testing.T, fx *hdcFixture, more ...func(*http.ServeMux)) *h
 		if req.Method == "pane.read" {
 			id, _ := req.Params["pane_id"].(string)
 			text := fx.Screens[id]
+			if hdcE2EScreen != nil {
+				text = hdcE2EScreen(id, text)
+			}
 			if req.Params["format"] != "ansi" {
 				text = herdr.PromptStripAnsi(text)
 			}

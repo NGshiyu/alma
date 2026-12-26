@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,25 +59,28 @@ func (s *ChatStore) Unsend(id string) {
 	})
 }
 
-// newUserTexts is the text of each user item in fresh the store doesn't
-// have yet. Under s.mu, before fresh goes in.
-func (s *ChatStore) newUserTexts(fresh []ChatItem) []string {
-	var out []string
+// chatArrival is a message the transcript or the queue has now: its id
+// there, and its text.
+type chatArrival struct{ id, text string }
+
+// newUserItems is each user item in fresh the store doesn't have yet.
+// Under s.mu, before fresh goes in.
+func (s *ChatStore) newUserItems(fresh []ChatItem) []chatArrival {
+	var out []chatArrival
 	for _, it := range fresh {
 		if _, ok := s.index[it.ID]; !ok && it.Kind == KindUser && !it.OnTerminal {
-			out = append(out, it.Text)
+			out = append(out, chatArrival{it.ID, it.Text})
 		}
 	}
 	return out
 }
 
-// newQueuedTexts is the text of each queued message in fresh that old
-// didn't have.
-func newQueuedTexts(old, fresh []QueuedMessage) []string {
-	var out []string
+// newQueued is each queued message in fresh that old didn't have.
+func newQueued(old, fresh []QueuedMessage) []chatArrival {
+	var out []chatArrival
 	for _, q := range fresh {
 		if !slices.ContainsFunc(old, func(o QueuedMessage) bool { return o.ID == q.ID }) {
-			out = append(out, q.Text)
+			out = append(out, chatArrival{q.ID, q.Text})
 		}
 	}
 	return out
@@ -84,20 +88,37 @@ func newQueuedTexts(old, fresh []QueuedMessage) []string {
 
 // arrivedLocked: those messages are here, so the ones shown for them go.
 // The transcript may have reworded one (a paste, a path), so failing a
-// match the oldest goes. Under s.mu.
-func (s *ChatStore) arrivedLocked(st *ChatState, texts []string) {
-	for _, t := range texts {
+// match the oldest goes, unless it is one the agent had queued: that one is
+// taken in, and what was sent since is still out. Under s.mu.
+func (s *ChatStore) arrivedLocked(st *ChatState, news []chatArrival) {
+	for _, n := range news {
 		if len(st.Sending) == 0 {
 			return
 		}
-		key := chatSendKey(t)
+		key := chatSendKey(n.text)
 		i := slices.IndexFunc(st.Sending, func(it ChatItem) bool { return chatSendKey(it.Text) == key })
 		if i < 0 {
+			if slices.ContainsFunc(st.Queued, func(q QueuedMessage) bool { return chatSendKey(q.Text) == key }) {
+				continue
+			}
 			i = 0
 		}
+		sentAsLocked(st, n.id, st.Sending[i].ID)
 		delete(s.sentAfter, st.Sending[i].ID)
 		st.Sending = slices.Delete(slices.Clone(st.Sending), i, i+1)
 	}
+}
+
+// sentAsLocked notes that id, of the transcript or the queue, is the
+// message shown as sent till now. The map is the views' too: a new one
+// each time.
+func sentAsLocked(st *ChatState, id, sent string) {
+	m := maps.Clone(st.SentAs)
+	if m == nil {
+		m = map[string]string{}
+	}
+	m[id] = sent
+	st.SentAs = m
 }
 
 // saidLocked: a whole page came in; a message shown as sent goes when the
@@ -105,10 +126,10 @@ func (s *ChatStore) arrivedLocked(st *ChatState, texts []string) {
 // was sent (anywhere in the page when it held nothing, or the page starts
 // past it), each item standing for one, as on the phones. Under s.mu.
 func (s *ChatStore) saidLocked(st *ChatState) {
+	st.SentAs = keptSentAs(st)
 	if len(st.Sending) == 0 {
 		return
 	}
-	used := map[int]bool{}
 	st.Sending = slices.DeleteFunc(slices.Clone(st.Sending), func(it ChatItem) bool {
 		from := 0
 		if after, ok := s.sentAfter[it.ID]; ok {
@@ -116,14 +137,37 @@ func (s *ChatStore) saidLocked(st *ChatState) {
 		}
 		key := chatSendKey(it.Text)
 		for i := from; i < len(st.Items); i++ {
-			if o := &st.Items[i]; o.Kind == KindUser && !used[i] && chatSendKey(o.Text) == key {
-				used[i] = true
+			o := &st.Items[i]
+			if _, other := st.SentAs[o.ID]; !other && o.Kind == KindUser && chatSendKey(o.Text) == key {
+				sentAsLocked(st, o.ID, it.ID)
 				delete(s.sentAfter, it.ID)
 				return true
 			}
 		}
 		return false
 	})
+}
+
+// keptSentAs is what of st.SentAs is about what st has, a whole page put
+// in: a reload of the same history keeps what its messages were sent as,
+// another history starts with none.
+func keptSentAs(st *ChatState) map[string]string {
+	var out map[string]string
+	keep := func(id string) {
+		if sent, ok := st.SentAs[id]; ok {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[id] = sent
+		}
+	}
+	for i := range st.Items {
+		keep(st.Items[i].ID)
+	}
+	for i := range st.Queued {
+		keep(st.Queued[i].ID)
+	}
+	return out
 }
 
 var (
@@ -141,4 +185,28 @@ func chatSendKey(text string) string {
 	}
 	text = chatPictureRe.ReplaceAllString(text, " [Image] ")
 	return strings.Join(strings.Fields(text), " ")
+}
+
+// SendKey is the words of a message as compared between where it waits and
+// where it lands (chatSendKey).
+func SendKey(text string) string { return chatSendKey(text) }
+
+// ShownAs is the id the item or queued message id has been on screen
+// under: the one it was sent under here, else its own.
+func (st *ChatState) ShownAs(id string) string {
+	if sent, ok := st.SentAs[id]; ok {
+		return sent
+	}
+	return id
+}
+
+// Landed tells whether the message sent under id has come, as an item or
+// in the queue.
+func (st *ChatState) Landed(id string) bool {
+	for _, sent := range st.SentAs {
+		if sent == id {
+			return true
+		}
+	}
+	return false
 }

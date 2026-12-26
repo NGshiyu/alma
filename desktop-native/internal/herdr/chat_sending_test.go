@@ -64,6 +64,23 @@ func TestChatSendingFirstMessageOfANewChat(t *testing.T) {
 	if st.Phase.Kind != "ready" || len(st.Items) != 1 || len(st.Sending) != 0 {
 		t.Fatalf("the transcript's row takes its place: %+v", st)
 	}
+	// It is the message shown till now, not another; so it stays when the
+	// same page is read anew.
+	reread := func() ChatState {
+		s.mu.Lock()
+		s.mustReplace = true
+		s.mu.Unlock()
+		s.loadLatest(ctx)
+		return s.State()
+	}
+	if again := reread(); st.ShownAs("u1") != id || !st.Landed(id) || again.ShownAs("u1") != id {
+		t.Fatalf("shown as %q, then %q, want %q", st.ShownAs("u1"), again.ShownAs("u1"), id)
+	}
+	// Another history has nothing of it, and what a view holds is its own.
+	set(`{"page":{"start":0,"end":10,"items":[{"id":"x1","kind":"user","text":"hello there"}]}}`)
+	if other := reread(); len(other.SentAs) != 0 || st.ShownAs("u1") != id {
+		t.Fatalf("another history: %v, held %v", other.SentAs, st.SentAs)
+	}
 }
 
 // A new chat's first message as Claude Code writes it down: a paste in tags,
@@ -112,6 +129,9 @@ func TestChatSendingSameWordsAsBefore(t *testing.T) {
 	if got := reload(earlier + `,{"id":"c","kind":"user","text":"[Image #2]"},{"id":"d","kind":"user","text":"[Image #3]"}`); len(got) != 0 {
 		t.Fatalf("both are in the page: %v", got)
 	}
+	if st := s.State(); st.ShownAs("c") != one || st.ShownAs("d") != two || st.ShownAs("a") != "a" {
+		t.Fatalf("which is which: %v", st.SentAs)
+	}
 	if len(s.sentAfter) != 0 {
 		t.Fatalf("anchors kept: %v", s.sentAfter)
 	}
@@ -146,7 +166,16 @@ func TestChatSendingArrives(t *testing.T) {
 	if got := s.State().Sending; len(got) != 0 {
 		t.Fatalf("queued: %+v", got)
 	}
-	_ = two
+	if st := s.State(); st.ShownAs("b") != two || st.ShownAs("c") != one || st.ShownAs("q1") != three {
+		t.Fatalf("which is which: %v", st.SentAs)
+	}
+	// The agent takes the queued one in: it isn't the one sent since.
+	four := s.Send("four")
+	set(`{"page":{"start":30,"end":40,"items":[{"id":"d","kind":"user","text":"three"}]},"queued":[]}`)
+	s.loadLatest(ctx)
+	if st := s.State(); len(st.Sending) != 1 || st.Sending[0].ID != four || st.ShownAs("d") != "d" {
+		t.Fatalf("the queued one took the next one's place: %v, %v", sendingIDs(st), st.SentAs)
+	}
 }
 
 // The Mac didn't take it: it goes at once. The Mac took it but nothing

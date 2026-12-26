@@ -198,6 +198,8 @@ type hdcPaneSt struct {
 	// (hdcQueuedStack).
 	queuedKept hdcKept[[]herdr.QueuedMessage]
 	queuedSeen bool
+	// The messages sent from here (hdc_sendmotion.go).
+	send hdcSendMotion
 
 	// When its Send now was pressed, and the queued ids it was pressed for
 	// (hdcQueuedSendNow).
