@@ -544,7 +544,7 @@ func (a *App) hdcItemView(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 		growing, _ := hdcThinkLive(ps, it)
 		a.ltHolding(growing, func() { a.hdcAssistant(c, p, ps, it.ID, it.Text, hdcStreaming(ps, it) || hdcRevealing(ps, it.ID)) })
 	case herdr.KindThinking:
-		hdcThinking(c, p, ps, it, &a.hdcMarkdown(p).think, truthy(a.settingAt("chat.autoCollapseReasoning")))
+		hdcThinking(c, p, ps, it, &a.hdcMarkdown(p).think, a.hdcFoldThinking())
 	case herdr.KindTool:
 		if it.Tool != nil && hdcIsSubagent(it.Tool) {
 			a.hdcSubagentCard(c, p, ps, it.Tool, it.Time)
@@ -822,16 +822,23 @@ func hdcThoughtTitle(live bool, secs int) string {
 	return hdcThoughtFor(secs)
 }
 
+// hdcFoldThinking is Settings → Chat → Fold thinking: a thought stays one
+// line until it is opened, live or inside an opened run of steps.
+func (a *App) hdcFoldThinking() bool { return truthy(a.settingAt("chat.autoCollapseReasoning")) }
+
 // hdcStepThinking is one thinking segment inside an expanded steps rail: open
-// by default when the outer steps run opens, with a clickable "Thought for Ns"
+// by default when the outer steps run opens (unless hdcFoldThinking), with a clickable "Thought for Ns"
 // header so the reader can fold an individual long thought while keeping
 // surrounding tool calls and their outputs open.
 func (a *App) hdcStepThinking(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem) {
-	a.hdcStepThinkingKeyed(c, p, ps, it, "think:"+it.ID, true)
+	a.hdcStepThinkingKeyed(c, p, ps, it, "think:"+it.ID, !a.hdcFoldThinking())
 }
 
 func (a *App) hdcStepThinkingKeyed(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.ChatItem, thinkID string, defaultOpen bool) {
-	thinkOpen := hdcOpenAs(ps, thinkID, func() bool { return defaultOpen })
+	thinkOpen, chosen := ps.open[thinkID]
+	if !chosen {
+		thinkOpen = defaultOpen
+	}
 	live, secs := hdcThinkLive(ps, it)
 	ui.Column(c.Key(it.ID)).FillWidth().Padding(0, hdcToolPadX).Children(func() {
 		b := ui.ButtonBase(c.Key("btn")).AlignSelf(ui.Start).MinWidth(0).Shrink(1).Gap(3.25).AlignItems(ui.Center)
@@ -845,7 +852,8 @@ func (a *App) hdcStepThinkingKeyed(c *ui.Context, p *theme.Palette, ps *hdcPaneS
 			hdcChevron(c, "chev", thinkOpen, 9, fg)
 		})
 		if b.Clicked() {
-			hdcToggle(ps, thinkID)
+			ps.open[thinkID] = !thinkOpen
+			ps.openedAt = time.Now()
 		}
 		hdcReveal(c, "body", thinkOpen, func() {
 			ui.Column(c).FillWidth().Padding(3.25, 0, 0, 0).Children(func() {
@@ -1748,6 +1756,42 @@ func hdcStepGroups(items []herdr.ChatItem) [][]herdr.ChatItem {
 	return groups
 }
 
+// What a run of steps shows under its line.
+type hdcStepsShown int
+
+const (
+	hdcStepsLine hdcStepsShown = iota // nothing
+	hdcStepsTail                      // its last few steps, while the agent is on them
+	hdcStepsAll
+)
+
+// hdcStepsLiveTail is how many steps hdcStepsTail is.
+const hdcStepsLiveTail = 4
+
+// hdcStepsShows is what run id shows. Until the reader folds or unfolds it,
+// Settings → Chat → Tool calls says: Auto keeps the last few steps in view
+// while the agent is on them, then the line; Expanded all of it; Folded the
+// line, live too. A click then folds whatever shows to the line, and the
+// line opens to all of it. A folded live run used to go on showing its last
+// steps, so the click did nothing one could see (X: @elespitter). The
+// read-only archive preview starts folded.
+func (a *App) hdcStepsShows(ps *hdcPaneSt, id string, live bool) hdcStepsShown {
+	if open, chosen := ps.open[id]; chosen {
+		if open {
+			return hdcStepsAll
+		}
+		return hdcStepsLine
+	}
+	mode := a.ux25ToolExpandMode()
+	switch {
+	case mode == "always" && !ps.readOnly:
+		return hdcStepsAll
+	case mode != "never" && live:
+		return hdcStepsTail
+	}
+	return hdcStepsLine
+}
+
 // hdcStepsGroup is StepsGroup: a run of thinking and tool calls folded to one
 // quiet line — showing the persisted tool-model summary when settled, or a
 // clean deterministic fallback while loading / offline. span is how long the
@@ -1783,9 +1827,6 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 		}
 	}
 	id := "steps:" + items[0].ID
-	// Always opens the run as well, so each tool in it shows; read-only
-	// archive preview keeps tool runs collapsed by default.
-	open := hdcOpenAs(ps, id, func() bool { return !ps.readOnly && a.ux25ToolExpandMode() == "always" })
 	var running *herdr.ToolCall
 	failed := false
 	var images []herdr.ChatImage
@@ -1796,13 +1837,13 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 		failed = failed || t.IsError
 		images = append(images, t.ResultImages...)
 	}
-	// Live: while the turn is still working on this trailing steps group (or a
-	// tool/thought inside it is active), keep the last few steps visible on the
-	// rail instead of collapsing the whole viewport into one static wrench line.
-	const hdcStepsLiveTail = 4
+	// Live: the turn is still working on this trailing steps group (or a
+	// tool/thought inside it is active).
 	held := !settled && !ps.readOnly
 	live := running != nil || liveThought != nil || held
 	groupSettled := !live
+	shows := a.hdcStepsShows(ps, id, live)
+	open := shows == hdcStepsAll
 	ui.Column(c.Key("steps")).FillWidth().Children(func() {
 		b := ui.ButtonBase(c.Key("btn")).AlignSelf(ui.Start).MinWidth(0).Shrink(1).Gap(3.25).AlignItems(ui.Center)
 		fg := p.MutedForeground
@@ -1849,46 +1890,41 @@ func (a *App) hdcStepsGroup(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, item
 			if failed && !live {
 				ui.Icon(c, hdciCircleAlert).Size(9.75, 9.75).TextColor(fg).Shrink(0).Margin(0, 0, 0, 1.625)
 			}
-			hdcChevron(c, "chev", open, 9.75, fg)
+			hdcChevron(c, "chev", shows != hdcStepsLine, 9.75, fg)
 		})
 		if b.Clicked() {
-			hdcToggle(ps, id)
+			ps.open[id] = shows == hdcStepsLine
+			ps.openedAt = time.Now()
 		}
-		if !open && live {
+		tail := func() {
 			tail := items
 			if len(tail) > hdcStepsLiveTail {
 				tail = tail[len(tail)-hdcStepsLiveTail:]
 			}
-			autoCollapse := truthy(a.settingAt("chat.autoCollapseReasoning"))
-			hasVisible := false
-			for i := range tail {
-				if tail[i].Kind != herdr.KindThinking || liveThought == nil || tail[i].ID != liveThought.ID || !autoCollapse {
-					hasVisible = true
-					break
-				}
-			}
-			if hasVisible {
-				ui.Column(c.Key("live-tail")).FillWidth().Padding(6, 0, 3, 5).Children(func() {
-					ui.Column(c).FillWidth().Gap(6).Padding(0, 0, 0, 5).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
-						for i := range tail {
-							it := &tail[i]
-							if it.Kind == herdr.KindThinking {
-								if liveThought != nil && it.ID == liveThought.ID {
-									if !autoCollapse {
-										ui.Column(c.Key("live-think:"+it.ID)).FillWidth().Padding(0, hdcToolPadX).Children(func() {
-											hdcThoughtBody(c, p, it, &a.hdcMarkdown(p).think)
-										})
-									}
-								} else {
-									a.hdcStepThinkingKeyed(c, p, ps, it, "live-think:"+it.ID, false)
-								}
-								continue
+			foldThinking := a.hdcFoldThinking()
+			ui.Column(c).FillWidth().Padding(6, 0, 3, 5).Children(func() {
+				ui.Column(c).FillWidth().Gap(6).Padding(0, 0, 0, 5).BorderWidth(0, 0, 0, 1).BorderColor(p.Border).Children(func() {
+					for i := range tail {
+						it := &tail[i]
+						if it.Kind == herdr.KindThinking {
+							if liveThought == nil || it.ID != liveThought.ID {
+								a.hdcStepThinkingKeyed(c, p, ps, it, "live-think:"+it.ID, false)
+							} else if !foldThinking {
+								ui.Column(c.Key("live-think:"+it.ID)).FillWidth().Padding(0, hdcToolPadX).Children(func() {
+									hdcThoughtBody(c, p, it, &a.hdcMarkdown(p).think)
+								})
 							}
-							ui.Column(c.Key(it.ID)).FillWidth().Children(func() { a.hdcItemView(c, p, ps, it, nil) })
+							continue
 						}
-					})
+						ui.Column(c.Key(it.ID)).FillWidth().Children(func() { a.hdcItemView(c, p, ps, it, nil) })
+					}
 				})
-			}
+			})
+		}
+		// A click folds the tail away as the whole run does; a run that is
+		// through drops it at once, for the reply that comes under it.
+		if _, chosen := ps.open[id]; chosen || shows == hdcStepsTail {
+			hdcReveal(c, "live-tail", shows == hdcStepsTail, tail)
 		}
 		hdcReveal(c, "items", open, func() {
 			// The run hangs off the header on a hairline under its glyph, the

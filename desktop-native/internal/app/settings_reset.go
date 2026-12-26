@@ -64,14 +64,14 @@ var settingsResetPaths = map[string][]string{
 	},
 	"ui": {
 		"general.theme", "ui.fontFamily", "ui.codeFontFamily", "ui.fontSize", "ui.density", "ui.sidebarMode", "ui.projectThreadSort", leadUnreadPath,
-		"ui.toolCardDefaultExpand", "ui.showLineNumbers", "ui.wordWrap", "ui.showEditDiffPreview",
+		"ui.showLineNumbers", "ui.wordWrap", "ui.showEditDiffPreview",
 		"ui.showMinimap", "ui.useSystemCaret", "ui.sidebarSwitcherTrack", hdsMergePath, leadFoldPath, botDMChatViewPath, "ui.largeWindowCorners", "ui.sidebarWidth", "ui.artifactPanelWidth", "ui.chatWidth", "ui.replyStyle", msgStrongPath,
 		"ui.haptics.enabled", "ui.haptics.style", "ui.haptics.strength",
 		"terminal.fontFamily", "terminal.fontSize", "terminal.persistTerminals", "terminal.cursorBlink",
 		"terminal.confirmClose",
 	},
 	"chat": {
-		"chat.streamResponse", "chat.enableMarkdown", "chat.showTokenUsage", "chat.autoCollapseReasoning",
+		"chat.streamResponse", "chat.enableMarkdown", "chat.showTokenUsage", "ui.toolCardDefaultExpand", "chat.autoCollapseReasoning",
 		"chat.autoSuggestions.enabled", "chat.showNewChatSuggestions", "chat.incognitoByDefault", "chat.openLinksInApp", "chat.defaultToolSelection", "chat.defaultSkillSelection",
 		"chat.soundEffects.enabled", "chat.soundEffects.synthPreset", "chat.soundEffects.volume",
 		"chat.autoCompact.enabled", "chat.autoCompact.threshold", "chat.autoCompact.keepRecentMessages",

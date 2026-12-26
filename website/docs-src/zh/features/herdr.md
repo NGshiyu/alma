@@ -33,6 +33,7 @@ Alma 还会读取登录 Shell 的环境变量，所以即使 Alma 是从程序�
 
 - 直接读取 **Claude Code**、**Codex**、**pi**、**omp**、**Antigravity**（agy）、**OpenCode** 和 **Grok Build** 的会话记录，工具调用、子 Agent 和文件改动按顺序排好。其他 Agent 显示为实时终端。
 - 在输入框里输入即可回复。发送的内容会进入该面板里的 Agent，就像你在那里直接输入一样。
+- 在输入框下方选择 Agent 的模型和推理强度，适用于 Claude Code、Codex、OpenCode 2 和其他支持切换的 Agent。
 - 随时切到**屏幕**视图查看真实终端。
 
 ## 谁在等你
