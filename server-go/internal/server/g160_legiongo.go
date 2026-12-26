@@ -89,6 +89,7 @@ func (h *legionHost) host() legion.Host {
 		Tell: func(ctx context.Context, ref, text string) (bool, error) {
 			return h.s.leads.TellRef(ctx, ref, text), nil
 		},
+		LeadState:  h.s.leads.StateOf,
 		Notify:     h.notify,
 		CostOf:     h.costOf,
 		LocalBase:  h.localBase,

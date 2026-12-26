@@ -222,6 +222,8 @@ type fake struct {
 	computersFn  func() []ComputerState
 	nextID       int
 	leadBusy     bool
+	leadErr      error
+	orders       string
 	summarizeFn  func(context.Context, string) (string, error)
 }
 
@@ -292,6 +294,9 @@ func (f *fake) LeadTurn(_ context.Context, id, text string) (string, error) {
 	defer f.mu.Unlock()
 	if f.leadBusy {
 		return "busy", nil
+	}
+	if f.leadErr != nil {
+		return "", f.leadErr
 	}
 	f.leadTurns = append(f.leadTurns, sentAlma{threadID: id, text: text})
 	return "started", nil

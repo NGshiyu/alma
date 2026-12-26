@@ -641,6 +641,14 @@ func (h *leadHost) leadTurnGo(ctx context.Context, id, text string) (string, boo
 	return "", false
 }
 
+// OrdersFor is lead.OrderKeeper: the Legion operation the conversation commands.
+func (h *leadHost) OrdersFor(ref string) string {
+	if h.s.legion == nil {
+		return ""
+	}
+	return h.s.legion.OrdersFor(ref)
+}
+
 func (h *leadHost) Notice(ctx context.Context, id, text string) {
 	b := jsonx.NewObject()
 	b.Set("text", text)

@@ -139,6 +139,8 @@ type rig struct {
 	sentTo   [][2]string
 	told     [][2]string
 	busy     atomic.Bool
+	sendErr  atomic.Bool
+	lead     *atomic.Value // the commander's state; nil: not watched
 	pushes   [][2]string
 	costs    map[string]float64
 	local    *jsonx.Object
@@ -204,6 +206,9 @@ func (r *rig) open(name string) *Service {
 		LeadSend: func(_ context.Context, _, child, text string) error {
 			r.mu.Lock()
 			defer r.mu.Unlock()
+			if r.sendErr.Load() {
+				return errors.New("the member is gone")
+			}
 			r.sentTo = append(r.sentTo, [2]string{child, text})
 			return nil
 		},
@@ -232,6 +237,12 @@ func (r *rig) open(name string) *Service {
 		Changes: func(context.Context, string) (*Changes, error) {
 			return &Changes{Files: 7, Branches: []string{"legion/bravo"}}, nil
 		},
+	}
+	if r.lead != nil {
+		h.LeadState = func(context.Context, string) (string, bool) {
+			st, _ := r.lead.Load().(string)
+			return st, st != ""
+		}
 	}
 	if r.local != nil {
 		local := r.local
@@ -452,6 +463,7 @@ func TestCommanderBrief(t *testing.T) {
 		&Op{ID: "op_1", SquadID: "s", Task: "Add dark mode", State: "active"},
 		&Squad{ID: "s", Name: "shop squad", Cwd: "/code/shop", Formation: "pincer", Orders: defaultOrders, Objectives: []Objective{{Cmd: "go test ./...", Dir: "server"}}},
 		[]commandUnit{{unit: cmd, slot: Slot{UnitID: "a"}}, {unit: eng, slot: Slot{UnitID: "b", Area: strp("server")}}},
+		false,
 	)
 	for _, want := range []string{"Task: Add dark mode", `<legion-op id="op_1">`, "alma legion spawn <callsign>", "alma legion plan --file -", "Bravo — engineer, Codex · gpt-5, owns server", "`(cd server && go test ./...)`", "alma legion debrief"} {
 		if !strings.Contains(text, want) {
@@ -1108,7 +1120,7 @@ func TestOverBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	o = r.op(opID)
-	if at(o, "op.paused") == true || at(o, "squad.orders.budget") != 1.5 {
+	if at(o, "op.paused") == true || at(o, "squad.orders.budget") != 3.0 {
 		t.Fatal(at(o, "op.paused"), at(o, "squad.orders.budget"))
 	}
 }

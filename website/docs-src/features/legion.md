@@ -61,7 +61,7 @@ The **formation** is how they work together:
 | Race | Every engineer does the same task and the reviewer keeps the best | Hard problems with no clear answer |
 | Cover | One step, one check | Changes that must not go wrong |
 
-**Standing orders** are the rules for every operation: the budget, the time limit, a worktree for each member, never pushing to main. **Objectives** are the commands that decide whether the work is done, such as `go test ./...`.
+**Standing orders** are the rules for every operation: the budget ($20 for a new squad), the time limit, a worktree for each member, never pushing to main. Every member gets them with its task and the commander has them in front of it for the whole operation. Change them while a squad is out and it is told at once. **Objectives** are the commands that decide whether the work is done, such as `go test ./...`.
 
 In the **Barracks**, click a member to change its name, role, agent or model. Names can be in any language.
 
@@ -81,7 +81,8 @@ Once the scout has read the code, the commander shows its plan: the rounds, who 
 - Members' questions show up here. Click an answer; there is no need to look for their chat.
 - Click a member to open its chat, give it an order, swap it, send reinforcement or withdraw it. The field at the bottom writes to the commander.
 - **Pause all** stops everyone. **End** closes the operation.
-- When the cost goes over the budget, the squad stops and asks you.
+- When the cost goes over the budget, the squad stops and asks you. Raise the budget there or in the standing orders and it carries on.
+- When nobody is at work and the operation is not over, Alma reminds the commander after three minutes. If it still does not carry on, you get a message.
 
 A member that finishes or gets stuck reports to the commander. In the chat such a report is a small pill, for example "Bolt: the export button · Done". Click it to read what it says.
 

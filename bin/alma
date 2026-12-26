@@ -8062,7 +8062,7 @@ Without --squad: the squad of the project this folder is in.`;
             for (const t of plan?.rounds?.[o.round - 1]?.tasks ?? []) if (t && typeof t.brief === 'string' && t.brief.trim()) briefs.set(String(t.callsign).toLowerCase(), t.brief.trim());
             let failed = 0;
             for (const t of o.tasks) {
-                const text = briefs.get(String(t.callsign).toLowerCase()) ?? t.what;
+                const text = briefs.get(String(t.callsign).toLowerCase()) ?? (t.brief || t.what);
                 try {
                     const m = await call('POST', '/api/legion/spawn', { ...r, callsign: t.callsign, text }, true);
                     console.log(`  ${cap(t.callsign).padEnd(10)} started as #${m.n} — ${t.what}${t.area ? ` (${t.area})` : ''}`);

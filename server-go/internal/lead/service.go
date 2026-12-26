@@ -199,6 +199,22 @@ type ChildLinker interface {
 	LinkLeadChild(ctx context.Context, childThreadID, leadThreadID string)
 }
 
+// OrderKeeper is an optional Host extension: what a conversation has been
+// told to keep to for as long as it leads (a Legion operation's standing
+// orders), "" for nothing. The first message said it once, and a long
+// conversation is cut down to a summary that leaves it out.
+type OrderKeeper interface {
+	OrdersFor(ref string) string
+}
+
+// ordersFor asks the host; never under s.mu.
+func (s *Service) ordersFor(ref string) string {
+	if k, ok := s.host().(OrderKeeper); ok {
+		return k.OrdersFor(ref)
+	}
+	return ""
+}
+
 // ChildArchiver is an optional Host extension: an Alma child's own archive
 // state follows `alma lead archive` (by is the lead's ref). It is called
 // without the service's lock held.
@@ -291,6 +307,10 @@ type childRec struct {
 	// LastState is the state last seen; ReportedState the state last
 	// handed to the lead ("" = armed: the next stop is told).
 	LastState, ReportedState string
+	// Owed: the stop in ReportedState waits to be told. Kept, as the queue
+	// itself is not: a restart in between lost the report, and the lead
+	// waited for a thread that was long done.
+	Owed bool
 	// Pulls are the pull requests that are its own, Phase where its work
 	// stood when it stopped (pull.go).
 	Pulls []*pullRec
@@ -426,6 +446,7 @@ type Service struct {
 	woken        map[string]bool
 	pendOrder    []string
 	pending      map[string]*pendRec
+	failed       map[string]*failRec
 	ticking      bool
 	notesDone    chan struct{}
 	compAt       int64
@@ -451,6 +472,7 @@ func New(o Options) *Service {
 		lastPolled:   map[string]int64{},
 		woken:        map[string]bool{},
 		pending:      map[string]*pendRec{},
+		failed:       map[string]*failRec{},
 		remote:       map[string]*remoteCache{},
 		remoteAgents: map[string]*remoteAgentsCache{},
 	}
@@ -618,10 +640,14 @@ func parseStore(b []byte, s *Service) bool {
 			if !ok {
 				continue
 			}
+			reported := str(co.Val("reportedState"))
+			if co.Val("owed") == true {
+				reported = "" // not told before the restart: told now
+			}
 			l.Children = append(l.Children, &childRec{Ref: str(co.Val("ref")), Agent: str(co.Val("agent")), Computer: computerFrom(co.Val("computer")),
 				Title: str(co.Val("title")), Origin: str(co.Val("origin")), Brief: str(co.Val("brief")), N: int(num(co.Val("n"))),
 				Created: int64(num(co.Val("createdAt"))), Archived: co.Val("archived") == true, Isolated: co.Val("isolated") == true,
-				LastState: str(co.Val("lastState")), ReportedState: str(co.Val("reportedState")),
+				LastState: str(co.Val("lastState")), ReportedState: reported,
 				Pulls: pullRecsFrom(co.Val("pulls")), Phase: str(co.Val("phase"))})
 		}
 		// Version 1 marked every lead active, herdr chats included, before a herdr chat had lead mode.
@@ -660,6 +686,9 @@ func (c *childRec) json() *jsonx.Object {
 	}
 	o.Set("lastState", c.LastState)
 	o.Set("reportedState", c.ReportedState)
+	if c.Owed {
+		o.Set("owed", true)
+	}
 	if len(c.Pulls) > 0 {
 		ps := make([]any, len(c.Pulls))
 		for i, r := range c.Pulls {
@@ -1112,6 +1141,9 @@ func (s *Service) ContextFor(threadID string) (string, bool) {
 		return "", false
 	}
 	rule := s.pullRule(context.Background()) // reads the settings: not under the lock
+	if o := s.ordersFor(AlmaRef(threadID)); o != "" {
+		rule += "\n" + o
+	}
 	s.lock()
 	defer s.mu.Unlock()
 	l := s.leads[AlmaRef(threadID)]

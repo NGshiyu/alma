@@ -222,6 +222,8 @@ type Member struct {
 	Reworking  bool      `json:"reworking,omitempty"`
 	Reworked   bool      `json:"reworked,omitempty"`
 	Reinforces string    `json:"reinforces,omitempty"`
+	// QuietTold is the stretch of work the commander was told is too quiet.
+	QuietTold string `json:"quietTold,omitempty"`
 }
 
 var liveKind = map[string]string{"starting": "work", "working": "work", "needs_you": "wait"}
@@ -305,6 +307,8 @@ type PlanTask struct {
 	Area     string `json:"area,omitempty"`
 	Base     string `json:"base,omitempty"`
 	Est      int    `json:"est,omitempty"`
+	// Brief is the whole piece as the member gets it; What is its name.
+	Brief string `json:"brief,omitempty"`
 }
 
 type Round struct {
@@ -401,7 +405,7 @@ func parsePlan(raw any, callsigns []string) (*parsedPlan, error) {
 			if err != nil {
 				return nil, err
 			}
-			task := PlanTask{Callsign: c, What: s(field(t, "what"), 400), Area: s(field(t, "area"), 200), Base: s(field(t, "base"), 80)}
+			task := PlanTask{Callsign: c, What: s(field(t, "what"), 2000), Brief: s(field(t, "brief"), 12_000), Area: s(field(t, "area"), 200), Base: s(field(t, "base"), 80)}
 			if est, ok := field(t, "est").(float64); ok && est > 0 {
 				task.Est = int(jsRound(est))
 			}

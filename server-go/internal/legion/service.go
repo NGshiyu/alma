@@ -84,11 +84,15 @@ type Host struct {
 	LeadSpawn       func(ctx context.Context, b *jsonx.Object) (Spawned, error)
 	LeadSend        func(ctx context.Context, lead, child, text string) error
 	Tell            func(ctx context.Context, ref, text string) (bool, error)
-	Notify          func(ref, title, body string, data *jsonx.Object)
-	CostOf          func(ctx context.Context, ref string, since int64) (*float64, error)
-	LocalBase       func(ctx context.Context) (*jsonx.Object, error)
-	RemoteBase      func(ctx context.Context, computerID string) (*jsonx.Object, error)
-	Changes         func(ctx context.Context, cwd string) (*Changes, error)
+	// LeadState is what the commander's conversation is doing now, as a
+	// thread state ("working", "idle", "needs_you", …); ok false when that is
+	// not known (a computer that is away). Nil: commanders are not watched.
+	LeadState  func(ctx context.Context, ref string) (state string, ok bool)
+	Notify     func(ref, title, body string, data *jsonx.Object)
+	CostOf     func(ctx context.Context, ref string, since int64) (*float64, error)
+	LocalBase  func(ctx context.Context) (*jsonx.Object, error)
+	RemoteBase func(ctx context.Context, computerID string) (*jsonx.Object, error)
+	Changes    func(ctx context.Context, cwd string) (*Changes, error)
 }
 
 // Options is LegionServiceOptions.
@@ -121,9 +125,19 @@ type store struct {
 	Units   []*Unit  `json:"units"`
 	Squads  []*Squad `json:"squads"`
 	Ops     []*Op    `json:"ops"`
+	// Tells wait for their commanders; on disk, so a restart keeps them.
+	Tells []queuedTell `json:"tells,omitempty"`
 }
 
-type tellQueue struct{ msgs []string }
+// queuedTell is a message waiting for a commander whose conversation is
+// busy. It is kept in legion.json: a restart must not lose the briefing or
+// the user's answer (postmortem 609).
+type queuedTell struct {
+	Op   string `json:"op,omitempty"`
+	Ref  string `json:"ref"`
+	Text string `json:"text"`
+	At   int64  `json:"at"`
+}
 
 // Service is LegionService.
 type Service struct {
@@ -135,14 +149,19 @@ type Service struct {
 	broken   bool
 	ticking  bool
 	lastCost int64
-	tells    map[string]*tellQueue
-	tellKeys []string
 	timer    chan struct{}
 	tellTick chan struct{}
-	closed   bool
-	bg       sync.WaitGroup
+	// tellsDirty is whether st.Tells differs from the file's.
+	tellsDirty bool
+	closed     bool
+	bg         sync.WaitGroup
 
 	flushMu sync.Mutex
+
+	// watched and debriefing are by operation, under mu: what the watch
+	// saw, and whose objectives are running.
+	watched    map[string]*watching
+	debriefing map[string]bool
 }
 
 // New loads the store; Start watches active operations.
@@ -159,7 +178,7 @@ func New(o Options) *Service {
 	if o.Git == nil {
 		o.Git = runGit
 	}
-	s := &Service{opts: o, host: o.Host, tells: map[string]*tellQueue{}}
+	s := &Service{opts: o, host: o.Host, watched: map[string]*watching{}, debriefing: map[string]bool{}}
 	s.st = store{Version: 1, Units: []*Unit{}, Squads: []*Squad{}, Ops: []*Op{}}
 	s.load()
 	return s
@@ -245,6 +264,12 @@ func (s *Service) load() {
 			return
 		}
 	}
+	if m := raw["tells"]; isArray(m) {
+		if err := json.Unmarshal(m, &st.Tells); err != nil {
+			fail("tells", err)
+			return
+		}
+	}
 	st.Units = slices.DeleteFunc(st.Units, func(u *Unit) bool { return u == nil })
 	st.Squads = slices.DeleteFunc(st.Squads, func(x *Squad) bool { return x == nil })
 	st.Ops = slices.DeleteFunc(st.Ops, func(o *Op) bool { return o == nil })
@@ -298,7 +323,11 @@ func (s *Service) write() error {
 	if err := os.WriteFile(tmp, bytes.TrimRight(b.Bytes(), "\n"), 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.opts.File)
+	if err := os.Rename(tmp, s.opts.File); err != nil {
+		return err
+	}
+	s.tellsDirty = false
+	return nil
 }
 
 // ── Views ────────────────────────────────────────────────────────────
@@ -972,7 +1001,9 @@ func (s *Service) UpdateSquad(b *jsonx.Object) (any, error) {
 		x.Formation = b.Val("formation").(string)
 	}
 	if o, ok := jsonx.AsObject(b.Val("orders")); ok {
+		was := x.Orders
 		x.Orders = ordersOf(mergeOrders(x.Orders, o))
+		s.ordersChanged(x, was)
 	} else if _, ok := b.Val("orders").([]any); ok {
 		x.Orders = ordersOf(mergeOrders(x.Orders, jsonx.NewObject()))
 	}
