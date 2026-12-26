@@ -124,12 +124,14 @@ func (s *CoreSource) askProcesses() {
 
 // awaitProcesses is `await this.refreshProcesses()`: the list asked for
 // when it is due, and waited for, as is one already under way.
-func (s *CoreSource) awaitProcesses() {
+func (s *CoreSource) awaitProcesses() { s.awaitProcessList(false) }
+
+func (s *CoreSource) awaitProcessList(force bool) {
 	l := &s.procs
 	l.mu.Lock()
 	l.inline = true
 	l.mu.Unlock()
-	s.Claude.RefreshProcesses(false)
+	s.Claude.RefreshProcesses(force)
 	l.mu.Lock()
 	l.inline = false
 	run, loading := l.pending, l.loading
@@ -809,7 +811,7 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 	if !agentKind.MatchString(kind) {
 		return nil, &RPCError{Code: "invalid_params", Message: "kind is required"}
 	}
-	t, err := s.terminal(pane)
+	t, err := s.shellNow(pane, true)
 	if err != nil {
 		return nil, err
 	}
@@ -822,7 +824,7 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 		if _, err := s.WakeShell(pane); err != nil {
 			return nil, err
 		}
-		if t, err = s.terminal(pane); err != nil {
+		if t, err = s.shellNow(pane, true); err != nil {
 			return nil, err
 		}
 	}
@@ -922,7 +924,9 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 		if s.opts.Windows {
 			s.awaitProcesses()
 		}
-		now, err := s.terminal(pane)
+		// (Without the status the agent before it left, which would have
+		// called this one up before it was, or though it never came.)
+		now, err := s.shellNow(pane, true)
 		if err != nil || s.Claude.AgentOf(now) == "" {
 			// The shell has no such command (an agent this computer has,
 			// asked for on another machine): say so now, in its words, not
