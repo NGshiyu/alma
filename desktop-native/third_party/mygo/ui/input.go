@@ -69,8 +69,10 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 			rt.requestFrame()
 		}
 	case platform.PointerMove:
+		rt.endStrayDataDrag() // alma patch
 		rt.pointerMove(x, y)
 	case platform.PointerDown:
+		rt.endStrayDataDrag() // alma patch
 		rt.pointerMove(x, y)
 		rt.pointerDown(x, y, ev.Button, Modifiers(ev.Mods), ev.Clicks)
 	case platform.PointerUp:
