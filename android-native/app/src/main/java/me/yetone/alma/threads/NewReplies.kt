@@ -1,6 +1,6 @@
 // New Replies (iOS AppModel "MARK: New Replies"): a reply that ends while
-// its chat is off screen puts the chat under New Replies on the list until
-// it is opened. Kept on the phone, per computer, as `threads.unseen.<pairing>`
+// its chat is off screen leaves the chat unread on the list (bold, a dot)
+// until it is opened. Kept on the phone, per computer, as `threads.unseen.<pairing>`
 // in the same `id\tseconds` lines iOS keeps its Later list in.
 
 package me.yetone.alma.threads
@@ -149,20 +149,5 @@ class NewReplies(
             if (searching || unseen.isEmpty()) return emptyList()
             return threads.filter { unseen[it.id] != null && !it.isGenerating && it.id !in workingIds && it.id !in excludeIds }.sortedByDescending { unseen[it.id] }
         }
-
-        /** Recents leaves a chat to New Replies until it's read or runs
-         *  again; a search still finds it. Grouped by project or GTD it
-         *  stays in its group too: leaving it read as the chat lost
-         *  (Discord: Been, as on iOS). */
-        fun onMainList(
-            t: ChatThread,
-            unseen: Map<String, Instant>,
-            searching: Boolean,
-            keepsReplies: Boolean = false,
-            workingIds: Set<String> = emptySet(),
-            needsYouIds: Set<String> = emptySet(),
-            suppressedIds: Set<String> = emptySet(),
-        ): Boolean =
-            searching || keepsReplies || (t.id !in needsYouIds && (unseen[t.id] == null || t.id in suppressedIds || t.isGenerating || t.id in workingIds))
     }
 }

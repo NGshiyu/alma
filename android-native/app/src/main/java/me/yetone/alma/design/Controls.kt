@@ -322,9 +322,22 @@ internal fun startsInBackEdge(x: Float, windowWidth: Float, leftEdge: Float, rig
 
 @Composable
 private fun SwipeLabel(a: SwipeAction) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    androidx.compose.ui.layout.Layout({
         Sym(a.symbol, 17.dp, Color.White)
         T(a.title, IosFont.caption.semibold, Color.White, maxLines = 1)
+    }) { ms, c ->
+        val loose = c.copy(minWidth = 0, minHeight = 0)
+        val sym = ms[0].measure(loose)
+        val name = ms[1].measure(loose)
+        val gap = 3.dp.roundToPx()
+        val both = sym.height + gap + name.height
+        // A one-line row has room for the symbol alone.
+        val named = !c.hasBoundedHeight || both + 12.dp.roundToPx() <= c.maxHeight
+        val w = if (named) maxOf(sym.width, name.width) else sym.width
+        layout(w, if (named) both else sym.height) {
+            sym.place((w - sym.width) / 2, 0)
+            if (named) name.place((w - name.width) / 2, sym.height + gap)
+        }
     }
 }
 

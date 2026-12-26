@@ -1,5 +1,5 @@
 // What the chat list shows, worked out from every chat: which are in it,
-// how they group and nest, what waits on top. One piece of work for each
+// how they group and nest, which are unread. One piece of work for each
 // change of the list, and with agents at work the list changes several
 // times a second, so it is done off the main thread, and the page is given
 // a new one at most a few times a second (postmortem/414).
@@ -18,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -34,22 +33,21 @@ import kotlin.coroutines.CoroutineContext
 internal class ListShape private constructor(
     val live: Live,
     val pick: Pick,
-    val needsYou: List<ChatThread>,
-    val replies: List<ChatThread>,
-    /** Chats whose unread reply isn't shown (a Lead's, unless asked for). */
-    val suppressedIds: Set<String>,
+    /** Chats with a reply not read yet, but a Lead's (unless asked for) and
+     *  those at work again. */
+    val unreadIds: Set<String>,
     val filtered: List<ChatThread>,
     val groups: List<ThreadGrouping.Group>,
     val gtd: List<ThreadGrouping.GtdSection>,
     val pinned: List<ChatThread>,
-    /** Whether any chat is in a project, searched for or not. */
-    val anyProjectChat: Boolean,
     /** The lists above with a Lead's chats under it, before any fold. */
     val nested: List<ThreadGrouping.NestedThread>,
     val nestedGroups: Map<String, List<ThreadGrouping.NestedThread>>,
     val nestedGtd: Map<String, List<ThreadGrouping.NestedThread>>,
     val backgroundCount: Int,
     val archivedCount: Int,
+    /** When each chat of [Pick.hubIds] last had a message. */
+    val spoke: Map<String, Instant>,
     /** The chats most likely opened next: pinned, then the newest. */
     val warmIds: List<String>,
 ) {
@@ -120,29 +118,22 @@ internal class ListShape private constructor(
             val gtdLayout = pick.layout == ThreadsLayout.Gtd
             fun favorited(t: ChatThread) = pick.favorites[t.id] ?: t.isFavorited
 
-            val needsYou = if (searching || live.waitingIds.isEmpty()) emptyList() else threads.filter { it.id in live.waitingIds }
-            val needsYouIds = needsYou.mapTo(HashSet()) { it.id }
-            val suppressed = if (pick.showLeadUnread) emptySet() else threads.mapNotNullTo(HashSet()) { t ->
-                if (t.id in live.leadChildIds || t.leadParentId != null) t.id else null
+            val unread = if (live.unseen.isEmpty()) emptySet() else threads.mapNotNullTo(HashSet()) { t ->
+                val quiet = !pick.showLeadUnread && (t.id in live.leadChildIds || t.leadParentId != null)
+                val working = t.isGenerating || t.id in live.subagentWorkingIds || t.id in live.workingLeadIds
+                t.id.takeIf { it in live.unseen && !quiet && !working }
             }
-            val working = live.subagentWorkingIds + live.workingLeadIds
             val byWorkspace = live.workspaces.associateBy { it.id }
 
             // Beside the list the personal conversation has its own row on top.
-            // A chat under New Replies is there, until it's read or runs again.
+            // A chat that waits for you or has a new reply keeps its place: the
+            // end of its row says so.
             // An archived chat is off Chats and Projects, as on the desktop: GTD
             // lists it under Archived, the Archived row at the foot opens the
             // rest, and a search still finds it (Discord: Shrimp).
             val keepsArchived = gtdLayout || searching
             val filtered = threads.filter { t ->
                 t.id != pick.hiddenId && t.id !in pick.hubIds && (keepsArchived || !t.isArchived) &&
-                    NewReplies.onMainList(
-                        t, live.unseen, searching,
-                        keepsReplies = pick.layout != ThreadsLayout.Recents,
-                        workingIds = working,
-                        needsYouIds = needsYouIds,
-                        suppressedIds = suppressed,
-                    ) &&
                     // Chats Alma started in the background sit one row away (the
                     // "Background sessions" row), unless the reader kept one; a
                     // search finds them.
@@ -162,24 +153,18 @@ internal class ListShape private constructor(
 
             return ListShape(
                 live, pick,
-                needsYou = needsYou,
-                replies = NewReplies.section(threads, live.unseen, searching, working, excludeIds = needsYouIds + suppressed),
-                suppressedIds = suppressed,
+                unreadIds = unread,
                 filtered = filtered,
                 groups = groups,
                 gtd = gtd,
                 pinned = if (searching) emptyList() else ThreadGrouping.pinned(threads),
-                // Decided from every chat, not the search results: a search that
-                // narrowed to none would switch the list's style under the typing
-                // (iOS 86d34421; there it rebuilt the search field and dropped a
-                // pinyin composition).
-                anyProjectChat = threads.any { t -> t.workspaceId?.let { it in byWorkspace } ?: false },
                 nested = ThreadGrouping.nested(filtered),
                 nestedGroups = groups.associate { it.id to ThreadGrouping.nested(it.threads) },
                 nestedGtd = gtd.associate { it.id to ThreadGrouping.nested(it.threads) },
                 // What the rows at the foot of the list open.
                 backgroundCount = if (searching) 0 else threads.count { BackgroundSessions.tucked(it, favorited(it)) },
                 archivedCount = if (searching || gtdLayout) 0 else threads.count { it.isArchived },
+                spoke = if (pick.hubIds.isEmpty()) emptyMap() else buildMap { for (t in threads) if (t.id in pick.hubIds) put(t.id, t.updatedAt) },
                 warmIds = (threads.filter { it.sidebarPinSlot != null }.take(4) + threads.take(8)).map { it.id }.distinct(),
             )
         }

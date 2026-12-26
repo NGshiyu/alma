@@ -489,6 +489,8 @@ fun NavBar(
      *  centre it sits in the middle of the room between the sides. A plain
      *  `navigationTitle` sits flush after the back button instead. */
     principal: Boolean = false,
+    /** Always after the back button, never in the middle (the chat list's). */
+    titleLeads: Boolean = false,
     /** In a sheet, whose page starts below the status bar and has consumed
      *  its inset: the scroll edge is only as tall as the bar. */
     inSheet: Boolean = false,
@@ -507,6 +509,7 @@ fun NavBar(
                 title = { Box { CompositionLocalProvider(LocalToolbarGlass provides true) { title?.invoke() } } },
                 trailing = { CompositionLocalProvider(LocalToolbarGlass provides true) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = trailing) } },
                 principal = principal,
+                leads = titleLeads,
             )
         }
     }
@@ -585,7 +588,7 @@ private fun Modifier.navEdgeBlur(solidUntil: Float, height: Float, base: Color):
  * ellipsis before the trailing group).
  */
 @Composable
-private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () -> Unit, trailing: @Composable () -> Unit, principal: Boolean) {
+private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () -> Unit, trailing: @Composable () -> Unit, principal: Boolean, leads: Boolean) {
     androidx.compose.ui.layout.Layout(
         contents = listOf(leading, title, trailing),
         modifier = Modifier.fillMaxSize(),
@@ -605,7 +608,7 @@ private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () 
         // when too long for it: cut to the room either side leaves, it
         // runs (Discord: Alex). Off-centre only when that room is too
         // narrow to read.
-        val centred = natural <= w - 2 * side || (principal && w - 2 * side >= minOf(natural, 120.dp.roundToPx()))
+        val centred = !leads && (natural <= w - 2 * side || (principal && w - 2 * side >= minOf(natural, 120.dp.roundToPx())))
         val room = if (centred) (w - 2 * side).coerceAtLeast(0) else (w - lw - rw).coerceAtLeast(0)
         // Too little room for even a short title (a narrow phone with a back
         // button and two groups): leave it out rather than squeeze its
@@ -619,7 +622,7 @@ private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () 
             // title sits flush after the back button (measured: a file
             // preview's name beside its three actions).
             if (t != null) {
-                val x = when { centred -> (w - t.width) / 2; principal -> lw + (room - t.width) / 2; else -> lw }
+                val x = when { centred -> (w - t.width) / 2; principal -> lw + (room - t.width) / 2; leads && lw == 0 -> 4.dp.roundToPx(); else -> lw }
                 t.place(x, (h - t.height) / 2)
             }
         }

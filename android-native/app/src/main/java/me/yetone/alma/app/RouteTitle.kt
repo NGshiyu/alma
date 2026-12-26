@@ -31,6 +31,9 @@ fun RouteTitle(
     /** A template mark before the title (the agents page's herdr mark):
      *  20pt, 1pt more room after it. */
     mark: Int? = null,
+    /** The chat list's: the dot first and the name in grey, under faces and
+     *  titles that are the page's heading (iOS ComputerLine). */
+    quiet: Boolean = false,
 ) {
     val route: TunnelRoute? = app.shownRoute
     // A row of mark, title, chevron and route glyph, 5dp apart. Squeezed
@@ -48,7 +51,7 @@ fun RouteTitle(
                     colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Theme.Text.primary),
                 )
             }
-            T(title, IosFont.headline, Theme.Text.primary, Modifier.layoutId("title"), maxLines = 1)
+            T(title, if (quiet) IosFont.callout else IosFont.headline, if (quiet) Theme.Text.secondary else Theme.Text.primary, Modifier.layoutId("title"), maxLines = 1)
             if (chevron) Sym("chevron.down", 9.dp, Sys.secondaryLabel, Modifier.layoutId("chevron"))
             AnimatedVisibility(route != null, Modifier.layoutId("route"), enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
                 Sym(routeSymbol(route, app.shownRoad), 11.dp, Sys.secondaryLabel, Modifier.padding(start = 2.dp),
@@ -64,7 +67,7 @@ fun RouteTitle(
             }
         },
     ) { ms, c ->
-        val gap = 5.dp.roundToPx()
+        val gap = (if (quiet) 7.dp else 5.dp).roundToPx()
         val loose = c.copy(minWidth = 0, minHeight = 0)
         fun m(id: String) = ms.firstOrNull { it.layoutId == id }
         val markP = m("mark")?.measure(loose)
@@ -82,7 +85,7 @@ fun RouteTitle(
         val titleMax = if (c.maxWidth == androidx.compose.ui.unit.Constraints.Infinity) c.maxWidth
             else (c.maxWidth - fixed - span(shownRoute)).coerceAtLeast(0)
         val titleP = titleM.measure(loose.copy(maxWidth = titleMax))
-        val parts = listOfNotNull(markP, titleP, chevP, shownRoute, dotP)
+        val parts = if (quiet) listOfNotNull(dotP, markP, titleP, chevP, shownRoute) else listOfNotNull(markP, titleP, chevP, shownRoute, dotP)
         val w = (parts.sumOf { it.width } + gap * (parts.size - 1)).coerceIn(c.minWidth, c.maxWidth)
         val h = parts.maxOf { it.height }.coerceIn(c.minHeight, c.maxHeight)
         layout(w, h) {

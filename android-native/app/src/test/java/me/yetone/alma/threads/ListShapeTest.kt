@@ -64,33 +64,35 @@ class ListShapeTest {
         assertEquals(4, ListShape.of(l, pick()).filtered.size)
     }
 
-    @Test fun theMainListLeavesOutWhatHasItsOwnPlace() {
+    @Test fun theListLeavesOutWhatHasItsOwnPlace() {
         val threads = listOf(
             chat("home"), chat("a", project = "w1"), chat("old", status = "archived"), chat("run", run = true),
             chat("kept", run = true, favorite = true), chat("asks"), chat("new"), chat("kid", lead = "a"), chat("pinned", pin = 1),
+            chat("again", generating = true),
         )
-        val seen = mapOf("new" to start, "kid" to start)
+        val seen = mapOf("new" to start, "kid" to start, "again" to start)
         val s = ListShape.of(live(threads, waiting = setOf("asks"), unseen = seen), pick(hidden = "home"))
-        assertEquals(listOf("asks"), ids(s.needsYou))
-        assertEquals("a Lead's chat stays out of New Replies", listOf("new"), ids(s.replies))
-        assertEquals(setOf("kid"), s.suppressedIds)
+        assertEquals("a Lead's chat is not unread, nor one at work again", setOf("new"), s.unreadIds)
         assertEquals(1, s.archivedCount)
         assertEquals("a kept run is on the list", 1, s.backgroundCount)
-        assertTrue("home, archived, run and what waits on top are off it",
-            ids(s.filtered).none { it in setOf("home", "old", "run", "new") })
-        assertTrue(ids(s.filtered).containsAll(listOf("a", "kept", "kid")))
+        assertEquals("what waits and what is new stay where they are", setOf("a", "kept", "asks", "new", "kid", "pinned", "again"), ids(s.filtered).toSet())
         assertEquals(listOf("pinned"), ids(s.pinned))
-        assertTrue(s.anyProjectChat)
         assertEquals("pinned leads what is read ahead", "pinned", s.warmIds.first())
-        assertEquals("asked for, it is a new reply too", setOf("new", "kid"),
-            ids(ListShape.of(live(threads, waiting = setOf("asks"), unseen = seen), pick(leadUnread = true)).replies).toSet())
+        assertEquals("asked for, it is unread too", setOf("new", "kid"),
+            ListShape.of(live(threads, waiting = setOf("asks"), unseen = seen), pick(leadUnread = true)).unreadIds)
+    }
+
+    /** A bot's chat is off the list, and its last message still orders its face. */
+    @Test fun aHubChatSaysWhenItSpoke() {
+        val l = live(listOf(chat("a"), chat("dm", age = 60), chat("room")))
+        assertEquals(mapOf("dm" to start.minusSeconds(60), "room" to start), ListShape.of(l, pick().copy(hubIds = setOf("dm", "room", "gone"))).spoke)
     }
 
     @Test fun aSearchFindsEverythingByNameOrProject() {
         val threads = listOf(chat("a", "Fix the parser", project = "w1"), chat("b", "Parser notes", status = "archived"), chat("c", "Else", run = true, project = "w2"))
         val byName = ListShape.of(live(threads, waiting = setOf("a"), unseen = mapOf("b" to start)), pick(query = " parser "))
         assertEquals(listOf("a", "b"), ids(byName.filtered))
-        assertEquals("nothing waits on top of a search", 0, byName.needsYou.size + byName.pinned.size + byName.backgroundCount + byName.archivedCount)
+        assertEquals("nothing stands on top of a search", 0, byName.pinned.size + byName.backgroundCount + byName.archivedCount)
         assertEquals(listOf("c"), ids(ListShape.of(live(threads), pick(query = "project 2")).filtered))
     }
 

@@ -41,6 +41,8 @@ fun symbol(name: String): ImageVector = when (name) {
     "wifi" -> SymIcons.Wifi
     "wifi.exclamationmark" -> SymIcons.WifiOff
     "plus" -> SymIcons.Plus
+    "number" -> SymIcons.Hash
+    "face.smiling" -> SymIcons.Smile
     "plus.square" -> SymIcons.SquarePlus
     "minus" -> SymIcons.Minus
     "pencil" -> SymIcons.Pencil

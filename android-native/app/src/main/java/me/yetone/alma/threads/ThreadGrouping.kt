@@ -136,14 +136,22 @@ object ThreadGrouping {
     /** The chats a group card lists, and how many "Show all" would add.
      *  Folded, the first [RECENT_LIMIT] show, plus the open chat when it sits
      *  further down, so the page beside the list keeps its row. `hidden` is
-     *  null when the group is too short to fold at all. */
-    fun folded(threads: List<ChatThread>, revealed: Boolean, openId: String?, limit: Int = RECENT_LIMIT): Pair<List<ChatThread>, Int?> {
+     *  null when the group is too short to fold at all. Those in [keep]
+     *  (they wait for you) stay out of the fold too. */
+    fun folded(
+        threads: List<ChatThread>,
+        revealed: Boolean,
+        openId: String?,
+        limit: Int = RECENT_LIMIT,
+        keep: Set<String> = emptySet(),
+    ): Pair<List<ChatThread>, Int?> {
         if (threads.size <= limit) return threads to null
         if (revealed) return threads to threads.size - limit
         val shown = threads.take(limit).toMutableList()
-        val i = if (openId == null) -1 else threads.indexOfFirst { it.id == openId }
-        if (i >= limit) shown.add(threads[i])
-        return shown to threads.size - shown.size
+        if (openId != null || keep.isNotEmpty()) {
+            threads.subList(limit, threads.size).filterTo(shown) { it.id == openId || it.id in keep }
+        }
+        return shown to (threads.size - shown.size).takeIf { it > 0 }
     }
 
     /** One row in a Lead-nested list (depth 0 = top-level, 1..MAX_NEST_DEPTH = child);
@@ -183,8 +191,9 @@ object ThreadGrouping {
 
     /** [items] with the chats under each folded Lead left out, as the desktop
      *  sidebar's fold (lead_nest.go): the open chat and the Leads above it
-     *  stay, so the page beside the list keeps its row. */
-    fun foldLeads(items: List<NestedThread>, isFolded: (String) -> Boolean, openId: String?): List<NestedThread> {
+     *  stay, so the page beside the list keeps its row; so do those in
+     *  [kept], which wait for you. */
+    fun foldLeads(items: List<NestedThread>, isFolded: (String) -> Boolean, openId: String?, kept: Set<String> = emptySet()): List<NestedThread> {
         if (items.none { it.kids > 0 }) return items
         val keep = HashSet<String>()
         if (openId != null) {
@@ -192,6 +201,7 @@ object ThreadGrouping {
             var id: String? = openId
             while (id != null && byId.containsKey(id) && keep.add(id)) id = byId[id]?.thread?.leadParentId
         }
+        keep += kept
         val out = ArrayList<NestedThread>(items.size)
         var foldedAt = -1
         for (it in items) {

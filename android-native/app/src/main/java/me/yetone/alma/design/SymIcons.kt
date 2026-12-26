@@ -88,6 +88,8 @@ internal object SymIcons {
     val Wifi: ImageVector by lazy { icon("wifi") { s("M12 20L12.01 20M2 8.82A15 15 0 0 1 22 8.82M5 12.859A10 10 0 0 1 19 12.859M8.5 16.429A5 5 0 0 1 15.5 16.429") } }
     val WifiOff: ImageVector by lazy { icon("wifi-off") { s("M12 20L12.01 20M8.5 16.429A5 5 0 0 1 15.5 16.429M5 12.859A10 10 0 0 1 10.17 10.169M19 12.859A10 10 0 0 0 16.993 11.336M2 8.82A15 15 0 0 1 6.177 6.177M22 8.82A15 15 0 0 0 10.712 5.056M2 2L22 22") } }
     val Plus: ImageVector by lazy { icon("plus") { s("M5 12L19 12M12 5L12 19") } }
+    val Hash: ImageVector by lazy { icon("hash") { s("M4 9L20 9M4 15L20 15M10 3L8 21M16 3L14 21") } }
+    val Smile: ImageVector by lazy { icon("smile") { s("M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM8 14C8 14 9.5 16 12 16C14.5 16 16 14 16 14M9 9L9.01 9M15 9L15.01 9") } }
     val SquarePlus: ImageVector by lazy { icon("square-plus") { s("M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM8 12L16 12M12 8L12 16") } }
     val Minus: ImageVector by lazy { icon("minus") { s("M5 12L19 12") } }
     /** SF `character.cursor.ibeam`: a capital A, a text cursor beside it. */

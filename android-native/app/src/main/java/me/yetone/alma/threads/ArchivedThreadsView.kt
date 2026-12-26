@@ -62,7 +62,7 @@ internal fun ArchivedThreadsView(app: AppModel, listActions: RowActions) {
             } else {
                 val firstId = sessions.first().id
                 items(sessions, key = { it.id }) { t ->
-                    ThreadListRow(t, app.workspace(t)?.displayName, inCard = false, first = t.id == firstId, actions)
+                    ThreadListRow(t, app.workspace(t)?.displayName, first = t.id == firstId, actions)
                 }
             }
         }

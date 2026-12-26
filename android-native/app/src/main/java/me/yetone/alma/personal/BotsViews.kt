@@ -806,11 +806,13 @@ fun BotsDirectorySheet(
     /** New Room alone, [withBot] in it already, with no directory under it. */
     newRoom: Boolean = false,
     withBot: String? = null,
+    /** The directory with New Bot open over it. */
+    newBot: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     val sheet = rememberSheetState()
     val scope = rememberCoroutineScope()
-    val path = rememberNavPath()
+    val path = rememberNavPath { if (newBot) listOf(BotsNavPage.NEW_BOT) else emptyList() }
 
     fun dismiss() {
         scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() }
