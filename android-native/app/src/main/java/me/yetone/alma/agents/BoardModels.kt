@@ -397,6 +397,20 @@ object BoardModelRules {
     fun inheritedModel(cardAgent: AgentKind?, board: Board?): String? =
         if (board != null && inheritsBoard(cardAgent, board.agent)) board.model else null
 
+    /** The folder a form's agent would start in: the place it names, else its
+     *  board's. "" when that isn't known. One inside WSL has the distro's
+     *  agents and models, not Windows' (Discord: jym, krin). */
+    fun folder(workspace: String, cwd: String, board: Board?, snapshot: HerdrSnapshot): String {
+        val place = normalize(workspace) ?: normalize(cwd)
+            ?: board?.workspace?.let(::normalize) ?: board?.cwd?.let(::normalize) ?: return ""
+        val ws = snapshot.workspaces.firstOrNull { it.label == place || it.id == place }
+        val folder = if (ws != null) snapshot.workspaceFolder(ws).orEmpty() else place
+        return folder.takeIf { absolute.containsMatchIn(it) }.orEmpty()
+    }
+
+    /** As its computer names it: `/…`, a Windows drive, a WSL share. */
+    private val absolute = Regex("""^(/|\\\\|[A-Za-z]:[\\/])""")
+
     /** Summary shown on the form's Model row. */
     fun displayName(model: String, inheritedModel: String?, inheritLabel: String, catalog: AgentLaunchCatalog?): String {
         val m = normalize(model)
@@ -528,9 +542,10 @@ suspend fun AlmaApi.updateCard(id: String, fields: Map<String, Any?>): CardResul
     cardResult(boardCheck(json("PATCH", "/api/boards/cards/${enc(id)}", JsonValue.wrap(fields))))
 
 /** The models [agent] (empty = computer's default coding agent) can start on
- *  here (`GET /api/herdr/models?agent=`); null when unreachable or unsupported. */
-suspend fun AlmaApi.boardModels(agent: String): AgentLaunchCatalog? {
-    val path = "/api/herdr/models?agent=" + enc(agent)
+ *  here, in [cwd] where it is known (`GET /api/herdr/models?agent=`); null when
+ *  unreachable or unsupported. */
+suspend fun AlmaApi.boardModels(agent: String, cwd: String = ""): AgentLaunchCatalog? {
+    val path = "/api/herdr/models?agent=" + enc(agent) + if (cwd.isEmpty()) "" else "&cwd=" + enc(cwd)
     val r = try { backend.get(path) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
     if (r == null || !r.isOK) return null
     return AgentLaunchCatalog.decode(r.json)
@@ -621,8 +636,10 @@ class BoardStore(private val scope: CoroutineScope, private val memory: KeyValue
      *  looked up (a pane known not to be a card's is absent). */
     val panes = mutableStateMapOf<String, PaneBoard>()
     /** Cached `GET /api/herdr/models?agent=` catalogs for the current computer,
-     *  keyed by agent raw value (`""` = the computer's default coding agent). */
-    val models = mutableStateMapOf<String, AgentLaunchCatalog>()
+     *  by agent raw value (`""` = the computer's default coding agent) and folder. */
+    val models = mutableStateMapOf<Pair<String, String>, AgentLaunchCatalog>()
+    /** What [agent] can start on in [cwd] ("" = no folder known), once asked. */
+    fun launch(agent: String, cwd: String = ""): AgentLaunchCatalog? = models[agent to cwd]
     /** Bumped on every `board_changed`, so an open chat looks its card up again. */
     var revision by mutableIntStateOf(0); private set
     private var listJob: Job? = null
@@ -739,15 +756,15 @@ class BoardStore(private val scope: CoroutineScope, private val memory: KeyValue
     }
 
     /** Fetches and caches `GET /api/herdr/models?agent=` for the current computer
-     *  (`""` = its default coding agent). Failures and still-loading responses
+     *  (`""` = its default coding agent) in [cwd]. Failures and still-loading responses
      *  are not cached so the next open retries. */
-    suspend fun loadModels(agent: String, api: AlmaApi?): AgentLaunchCatalog? {
-        models[agent]?.let { return it }
+    suspend fun loadModels(agent: String, api: AlmaApi?, cwd: String = ""): AgentLaunchCatalog? {
+        launch(agent, cwd)?.let { return it }
         api ?: return null
         val asked = computer to pairing
-        val catalog = api.boardModels(agent) ?: return null
+        val catalog = api.boardModels(agent, cwd) ?: return null
         if (asked != computer to pairing) return null
-        if (!catalog.loading) models[agent] = catalog
+        if (!catalog.loading) models[agent to cwd] = catalog
         return catalog
     }
 

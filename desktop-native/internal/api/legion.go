@@ -635,11 +635,16 @@ func (c *Client) LegionImportUnit(ctx context.Context, file map[string]any) (*Le
 	return &out, nil
 }
 
-// HerdrAgentModels is GET /api/herdr/models?agent=: the models a CLI agent
-// on this computer starts on and the thinking efforts each takes, raw, for
-// herdr.ParseAgentLaunch.
-func (c *Client) HerdrAgentModels(ctx context.Context, agent string) (any, error) {
+// HerdrAgentModels is GET /api/herdr/models?agent=&cwd=: the models a CLI
+// agent started in cwd ("": anywhere) starts on and the thinking efforts each
+// takes, raw, for herdr.ParseAgentLaunch. A folder inside WSL has the
+// distro's agents, not Windows'.
+func (c *Client) HerdrAgentModels(ctx context.Context, agent, cwd string) (any, error) {
+	path := "/api/herdr/models?agent=" + url.QueryEscape(agent)
+	if cwd != "" {
+		path += "&cwd=" + url.QueryEscape(cwd)
+	}
 	var raw any
-	err := c.do(ctx, "GET", "/api/herdr/models?agent="+url.QueryEscape(agent), nil, &raw)
+	err := c.do(ctx, "GET", path, nil, &raw)
 	return raw, err
 }

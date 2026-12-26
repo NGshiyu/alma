@@ -81,6 +81,12 @@ func (a *App) threadSets() *leadThreadSets {
 			}
 		}
 	}
+	// And the ones a lead has put away, handed over or whose lead is no longer
+	// at work: all doesn't name those, and each of their replies came up as a
+	// new one (Discord: jym).
+	for _, id := range h.childThreads {
+		s.kids[id] = true
+	}
 	for ref, r := range h.refs {
 		if strings.HasPrefix(ref, "alma:") || r.links == nil {
 			continue
@@ -95,13 +101,14 @@ func (a *App) threadSets() *leadThreadSets {
 }
 
 // suppressLeadChildUnread reports whether id's unread state should be hidden:
-// true only for completed Lead child threads when showLeadChildrenInUnread is
-// off and the user did not manually mark it unread (and it is not a failed run).
+// true only for Lead child threads when showLeadChildrenInUnread is off and the
+// user did not manually mark it unread. A failed run counts as finished here:
+// its lead is told and takes it from there.
 func (a *App) suppressLeadChildUnread(id string) bool {
 	if id == "" || a.showLeadChildrenInUnread() {
 		return false
 	}
-	if st := w8States[a]; st != nil && (st.manualUnread[id] || st.failed[id]) {
+	if st := w8States[a]; st != nil && st.manualUnread[id] {
 		return false
 	}
 	return a.isLeadChildThread(id)

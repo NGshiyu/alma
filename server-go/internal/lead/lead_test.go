@@ -821,6 +821,15 @@ func TestAttachArchiveAndRestart(t *testing.T) {
 		t.Fatalf("children %s", got)
 	}
 	expectAt(t, again.All(r.ctx), map[string]any{"leads.0.ref": "alma:lead1", "leads.0.counts.total": 0})
+	// Archived, or of a lead that no longer shows: a thread still.
+	if got := js(at(again.All(r.ctx), "childThreads")); got != `["old"]` {
+		t.Fatalf("childThreads %s", got)
+	}
+	must(r.svc.StopLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	if got := js(r.svc.All(r.ctx)); got != `{"leads":[],"childThreads":["old"]}` {
+		t.Fatalf("a lead at rest: %s", got)
+	}
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
 	must(r.svc.Archive(r.ctx, obj(t, `{"lead":"alma:lead1","child":"#1","archived":false}`)))
 	all := r.svc.All(r.ctx)
 	if got := js(at(all, "leads.0.children")); got != `["alma:old"]` {

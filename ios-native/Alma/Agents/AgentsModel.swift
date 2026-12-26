@@ -1499,7 +1499,7 @@ final class AgentsModel {
     /// project's settings count); kept a few minutes per agent and folder:
     /// pi lists hundreds of models. Nil when the computer can't say.
     func launchOptions(_ agent: AgentKind, cwd: String? = nil, fast: Bool = false) async -> AgentLaunch? {
-        let cwd = cwd.flatMap { $0.hasPrefix("/") ? $0 : nil }
+        let cwd = Self.modelsFolder(cwd)
         let key = Self.launchKey(agent, cwd: cwd)
         if let hit = launchCache[key], hit.at.timeIntervalSinceNow > -300 { return hit.launch }
         var c = URLComponents()
@@ -1522,7 +1522,18 @@ final class AgentsModel {
     func heldLaunch(_ agent: AgentKind, cwd: String?) -> AgentLaunch? { launchCache[Self.launchKey(agent, cwd: cwd)]?.launch }
 
     private static func launchKey(_ agent: AgentKind, cwd: String?) -> String {
-        agent.rawValue + "\u{0}" + (cwd.flatMap { $0.hasPrefix("/") ? $0 : nil } ?? "")
+        agent.rawValue + "\u{0}" + (modelsFolder(cwd) ?? "")
+    }
+
+    /// `cwd` when a computer can be asked for its models: absolute, a Windows
+    /// drive or a WSL share included. A folder inside WSL has the distro's
+    /// agents and models, not Windows' (Discord: jym, krin).
+    nonisolated static func modelsFolder(_ cwd: String?) -> String? {
+        guard let cwd else { return nil }
+        if cwd.hasPrefix("/") || cwd.hasPrefix(#"\\"#) { return cwd }
+        let b = Array(cwd.utf8.prefix(3))
+        guard b.count == 3, (97...122).contains(b[0] | 0x20), b[1] == 58, b[2] == 47 || b[2] == 92 else { return nil }
+        return cwd
     }
 
     @ObservationIgnored private var launchCache: [String: (at: Date, launch: AgentLaunch)] = [:]

@@ -602,6 +602,11 @@ describe('LeadService', () => {
         const again = new LeadService({ file: path.join(dir, 'leads.json'), host: f.host, now: () => now });
         expect(again.isLeadThread('lead1')).toBe(true);
         expect(again.all().leads[0]).toMatchObject({ ref: 'alma:lead1', counts: { total: 0 }, children: [], childItems: [] });
+        // Archived, or of a lead that no longer shows: a thread still.
+        expect(again.all().childThreads).toEqual(['old']);
+        svc.stopLead({ ref: 'alma:lead1' });
+        expect(svc.all()).toEqual({ leads: [], childThreads: ['old'] });
+        svc.startLead({ ref: 'alma:lead1' });
         svc.archive({ lead: 'alma:lead1', child: '#1', archived: false });
         expect(svc.all().leads[0].children).toEqual(['alma:old']);
         expect(svc.all().leads[0].childItems).toEqual([

@@ -114,6 +114,67 @@ func TestLegionModelProblem(t *testing.T) {
 	run("no reason for Alma's own", func() bool { return !tt.HasText(why) })
 }
 
+// The squad's folder goes with the ask, on its units' cards and in the Recruit
+// form: one in WSL has the distro's omp, Windows has none (Discord: jym). A
+// board's cards ask for theirs too.
+func TestLegionModelsOfTheSquadsFolder(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if q := r.URL.Query(); r.URL.Path == "/api/herdr/models" && q.Get("agent") == "omp" && q.Get("cwd") == `\\wsl.localhost\Ubuntu\x y` {
+			_, _ = w.Write([]byte(`{"models":[{"id":"acme/one","label":"One"}],"launch":{"model":["--model","{model}"]}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"models":[],"problem":{"code":"missing","command":"omp models --json"}}`))
+	}))
+	defer srv.Close()
+	a := New()
+	defer a.cancel()
+	posted := make(chan func(), 64)
+	a.post = func(fn func()) { posted <- fn }
+	a.client = api.NewClient(srv.URL)
+	wait := func(what string, ok func() bool) {
+		t.Helper()
+		deadline := time.After(5 * time.Second)
+		for !ok() {
+			select {
+			case fn := <-posted:
+				fn()
+			case <-deadline:
+				t.Fatalf("timed out waiting for %s", what)
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+	}
+
+	const inWsl = `\\wsl.localhost\Ubuntu\x y`
+	st := a.lg()
+	st.squads = []api.LegionSquad{
+		{ID: "s1", Cwd: `C:\x`, Slots: []api.LegionSlot{{UnitID: "u1"}, {UnitID: "both"}}},
+		{ID: "s2", Cwd: inWsl, Slots: []api.LegionSlot{{UnitID: "u2"}, {UnitID: "both"}}},
+	}
+	for _, c := range []struct{ open, unit, want string }{
+		{"", "u2", inWsl}, {"", "both", `C:\x`}, {"", "", ""}, {"", "none", ""},
+		{"s2", "both", inWsl}, {"s2", "u1", `C:\x`}, {"s2", "", inWsl}, {"s2", "none", inWsl},
+	} {
+		st.squadID = c.open
+		if got := st.lgUnitCwd(c.unit); got != c.want {
+			t.Errorf("squad %q open, unit %q: folder %q, want %q", c.open, c.unit, got, c.want)
+		}
+	}
+	x := a.lgx()
+	models := func(cwd string) int { l, _ := a.lgLaunch(x, cwd, "omp"); return len(l.Models) }
+	wait("the squad's own omp", func() bool { return models(inWsl) == 1 })
+	wait("why Windows has none", func() bool { l, _ := a.lgLaunch(x, `C:\x`, "omp"); return l.Problem != nil })
+
+	bd := a.bdSt()
+	bd.be = &herdr.Backend{Base: srv.URL, HTTP: srv.Client()}
+	wait("the board's", func() bool { return len(a.bdAgentModels(bd, inWsl, "omp")) > 0 })
+	if n := len(a.bdAgentModels(bd, `C:\x`, "omp")); n != 0 {
+		t.Errorf("a board on Windows got %d of the distro's models", n)
+	}
+}
+
 // The model menu of an agent with no list: a new chat's still offers Default,
 // a running one's only says why, and typing a model by hand works in both.
 func TestModelMenuProblem(t *testing.T) {

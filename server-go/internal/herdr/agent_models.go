@@ -16,6 +16,8 @@ package herdr
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -24,6 +26,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/acpsession"
@@ -616,14 +619,47 @@ func runListCommand(name string, args ...string) (string, error) {
 	return runAgentCommand("", name, args...)
 }
 
+// agentLoginEnv is the login shell's environment (SetAgentLoginEnv).
+var agentLoginEnv atomic.Pointer[func(context.Context) []string]
+
+// SetAgentLoginEnv gives the agents' own lists the environment of the user's
+// login shell (LoginEnv), for an agent whose folder only that knows.
+func SetAgentLoginEnv(env func(context.Context) []string) { agentLoginEnv.Store(&env) }
+
 // runAgentCommand runs an agent's own command as this user's terminal would,
-// in dir ("": this server's folder).
+// in dir ("": this server's folder). One that isn't in the folders every
+// server looks in, or whose interpreter isn't, is looked for on the login
+// shell's PATH: a server started by systemd or launchd has none of
+// ~/.zshrc's (Discord: jym).
 func runAgentCommand(dir, name string, args ...string) (string, error) {
+	out, err := runAgentOnPath("", dir, name, args...)
+	var exit *exec.ExitError
+	missing := errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) ||
+		errors.As(err, &exit) && exit.ExitCode() == 127
+	if !missing || runtime.GOOS == "windows" {
+		return out, err
+	}
+	env := agentLoginEnv.Load()
+	if env == nil {
+		return out, err
+	}
+	more := envValue((*env)(context.Background()), "PATH")
+	if more == "" {
+		return out, err
+	}
+	return runAgentOnPath(more, dir, name, args...)
+}
+
+// runAgentOnPath is runAgentCommand with the folders of more behind PATH's.
+func runAgentOnPath(more, dir, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
 	defer cancel()
 	home, _ := os.UserHomeDir()
 	host := acpsession.Host{GOOS: runtime.GOOS, Home: home, Getenv: os.Getenv, Environ: os.Environ, FreshPath: winpath.Now}
 	pathKey, pathVal := host.AugmentedAcpPath()
+	if more != "" {
+		pathVal += string(os.PathListSeparator) + more
+	}
 	bin := name
 	env := withEnvVar(os.Environ(), pathKey, pathVal)
 	stdin := ""

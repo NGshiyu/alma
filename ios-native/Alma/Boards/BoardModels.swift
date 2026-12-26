@@ -448,6 +448,19 @@ enum BoardModelRules {
         return board.model
     }
 
+    /// The folder a form's agent would start in: the place it names, else its
+    /// board's. "" when that isn't known. One inside WSL has the distro's
+    /// agents and models, not Windows' (Discord: jym, krin).
+    static func folder(workspace: String, folder: String, board: Board?, in snapshot: HerdrSnapshot?) -> String {
+        let place = Optional(workspace).trimmedNonEmpty ?? Optional(folder).trimmedNonEmpty
+            ?? board?.workspace.trimmedNonEmpty ?? board?.cwd.trimmedNonEmpty
+        guard let place else { return "" }
+        if let snapshot, let ws = snapshot.workspaces.first(where: { $0.label == place || $0.id == place }) {
+            return AgentsModel.modelsFolder(snapshot.workspaceFolder(for: ws)) ?? ""
+        }
+        return AgentsModel.modelsFolder(place) ?? ""
+    }
+
     /// Summary shown on the form's Model row.
     static func displayName(model: String, inheritedModel: String?, inheritLabel: String, catalog: AgentLaunch?) -> String {
         if let m = Optional(model).trimmedNonEmpty {
@@ -608,11 +621,13 @@ struct BoardAPI: Sendable {
 
     // Board project sync (X: @JonahFu)
     /// The models `agent` (empty = the computer's default coding agent) can
-    /// start on here (`GET /api/herdr/models?agent=`).
-    func models(agent: String) async throws -> AgentLaunch {
+    /// start on here, in `cwd` where it is known (`GET /api/herdr/models?agent=`).
+    func models(agent: String, cwd: String = "") async throws -> AgentLaunch {
         var c = URLComponents()
         c.path = "/api/herdr/models"
-        c.queryItems = [URLQueryItem(name: "agent", value: agent)]
+        c.queryItems = [URLQueryItem(name: "agent", value: agent)] + (cwd.isEmpty ? [] : [URLQueryItem(name: "cwd", value: cwd)])
+        // A "+" in a folder's name would read as a space.
+        c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         let j = try await call("GET", c.string ?? "/api/herdr/models")
         return AgentLaunch(j)
     }

@@ -1431,12 +1431,13 @@ class AppModel {
 
     suspend fun refreshActiveLeads() {
         val api = api ?: return
-        val summaries = runCatching { me.yetone.alma.networking.LeadApi(api.backend).all() }.getOrNull() ?: return
+        val (summaries, childThreads) = runCatching { me.yetone.alma.networking.LeadApi(api.backend).all() }.getOrNull() ?: return
         if (this.api !== api) return
         val ids = HashSet<String>()
         val workingAlma = HashSet<String>()
         val workingHerdr = HashSet<String>()
-        val kids = HashSet<String>()
+        // The ones a lead has put away or handed over are on no lead's list.
+        val kids = HashSet(childThreads)
         for (l in summaries) {
             kids.addAll(l.childThreadIds)
             val active = l.active || l.working > 0 || l.needsYou > 0

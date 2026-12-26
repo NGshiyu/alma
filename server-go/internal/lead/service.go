@@ -1462,7 +1462,29 @@ func (s *Service) All(ctx context.Context) *jsonx.Object {
 	}
 	r := jsonx.NewObject()
 	r.Set("leads", out)
+	r.Set("childThreads", s.childThreadsLocked())
 	return r
+}
+
+// childThreadsLocked is every Alma chat some lead has as a thread, archived
+// ones and those of a lead All no longer lists included. A client keeps
+// these out of its unread list; from `leads` alone, a thread handed over or
+// archived, or one of a lead at rest, was a chat of the user's own again
+// (postmortem 627).
+func (s *Service) childThreadsLocked() []any {
+	out, seen := []any{}, map[string]bool{}
+	for _, k := range s.order {
+		l := s.leads[k]
+		for _, c := range l.Children {
+			p := ParseRef(c.Ref)
+			if p == nil || p.Kind != "alma" || p.ThreadID == "" || c.Ref == l.Ref || seen[p.ThreadID] {
+				continue
+			}
+			seen[p.ThreadID] = true
+			out = append(out, p.ThreadID)
+		}
+	}
+	return out
 }
 
 // ── Children ─────────────────────────────────────────────────────

@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -181,6 +182,41 @@ func TestLeadChildDesktopNotificationSuppressedByDefault(t *testing.T) {
 	fire("lead-kid")
 	if qwNtHeld["lead-kid"] == nil {
 		t.Fatal("Lead child reply toast should schedule when muteLeadChildNotifications=false")
+	}
+}
+
+// A chat a Lead put away, a Legion's soldier the Lead's list doesn't name and
+// a child whose run failed are none of them a new reply; one the user marked
+// unread is (Discord: jym).
+func TestLeadThreadSetsPutAwayAndSoldiers(t *testing.T) {
+	a := New()
+	a.settingsTree = map[string]any{}
+	a.threadsReady = true
+	a.threads = []api.Thread{{ID: "cmd"}, {ID: "old"}, {ID: "soldier"}, {ID: "kid"}, {ID: "own"}}
+	h := a.leadHub()
+	h.all["alma:cmd"] = api.LeadSummary{Ref: "alma:cmd", Children: []string{"alma:kid"}}
+	h.childThreads = []string{"old", "kid"}
+	h.legionOps = map[string]api.LegionOp{"alma:cmd": {ID: "op", Lead: "alma:cmd", State: "won",
+		Members: []api.LegionMember{{Ref: "alma:cmd"}, {Ref: "alma:soldier"}, {Ref: "herdr:p1"}, {}}}}
+	h.allVer++
+	for _, id := range []string{"cmd", "old", "soldier", "own"} {
+		a.unread[id] = true
+	}
+	a.ux26OnError("kid")
+	shown := func() (out []string) {
+		for i := range a.threads {
+			if a.threadUnread(a.threads[i].ID) {
+				out = append(out, a.threads[i].ID)
+			}
+		}
+		return out
+	}
+	if got := fmt.Sprint(shown()); got != "[cmd own]" {
+		t.Errorf("unread %s, want [cmd own]", got)
+	}
+	a.w8().manualUnread = map[string]bool{"old": true}
+	if got := fmt.Sprint(shown()); got != "[cmd old own]" {
+		t.Errorf("after marking one unread: %s, want [cmd old own]", got)
 	}
 }
 

@@ -1264,13 +1264,14 @@ final class AppModel {
 
     func refreshActiveLeads() async {
         guard let api else { return }
-        guard let summaries = try? await LeadAPI(backend: api.backend).all() else { return }
+        guard let answer = try? await LeadAPI(backend: api.backend).all() else { return }
         guard self.api === api else { return }
         var ids: Set<String> = []
         var workingAlma: Set<String> = []
         var workingHerdr: Set<String> = []
-        var kids: Set<String> = []
-        for l in summaries {
+        // The ones a lead has put away or handed over are on no lead's list.
+        var kids = Set(answer.childThreads)
+        for l in answer.leads {
             for cid in l.childThreadIds { kids.insert(cid) }
             let active = l.active || l.working > 0 || l.needsYou > 0
             if l.ref.hasPrefix("alma:") {

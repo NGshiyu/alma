@@ -847,7 +847,7 @@ func (a *App) bdClampEffort(st *bdState, f *bdForm, card bool) {
 		return
 	}
 	agent := bdEffectiveAgent(st, f, card)
-	launch, ok := a.bdAgentLaunch(st, agent)
+	launch, ok := a.bdAgentLaunch(st, a.bdPlaceCwd(f, card), agent)
 	if !ok {
 		f.effortPending = true
 		return
@@ -862,7 +862,7 @@ func (a *App) bdModelField(c *ui.Context, p *theme.Palette, key string, f *bdFor
 	T := i18n.T
 	st := a.bdSt()
 	agent := bdEffectiveAgent(st, f, card)
-	models := a.bdAgentModels(st, agent)
+	models := a.bdAgentModels(st, a.bdPlaceCwd(f, card), agent)
 	ui.Column(c.Key(key)).FillWidth().Gap(4.875).Children(func() {
 		bdFieldLabel(c, p, T("board.model", "Model"))
 		if len(models) == 0 {
@@ -977,7 +977,7 @@ func (a *App) bdEffortField(c *ui.Context, p *theme.Palette, key string, f *bdFo
 	st := a.bdSt()
 	agent := bdEffectiveAgent(st, f, card)
 	model := bdEffectiveModel(st, f, card)
-	launch, ok := a.bdAgentLaunch(st, agent)
+	launch, ok := a.bdAgentLaunch(st, a.bdPlaceCwd(f, card), agent)
 	var levels []string
 	if ok {
 		levels = launch.EffortsFor(model)
@@ -1071,23 +1071,28 @@ func bdModelOpts(models []herdr.AgentModelOption) []chModelOpt {
 }
 
 // bdAgentModels is the models agent ("" = the computer's default agent)
-// starts on, from the board's computer; nil while unknown or when it has
-// no list. Asked once per agent.
-func (a *App) bdAgentModels(st *bdState, agent string) []chModelOpt {
-	if m, ok := st.models[agent]; ok {
+// starts on in cwd, from the board's computer; nil while unknown or when it
+// has no list. Asked once per folder and agent.
+func (a *App) bdAgentModels(st *bdState, cwd, agent string) []chModelOpt {
+	key := lgLaunchKey(cwd, agent)
+	if m, ok := st.models[key]; ok {
 		return m
 	}
-	if l, ok := st.launches[agent]; ok {
+	if l, ok := st.launches[key]; ok {
 		return bdModelOpts(l.Models)
 	}
 	if st.models == nil {
 		st.models = map[string][]chModelOpt{}
 	}
-	st.models[agent] = nil
+	st.models[key] = nil
+	path := "/api/herdr/models?agent=" + url.QueryEscape(agent)
+	if cwd != "" {
+		path += "&cwd=" + url.QueryEscape(cwd)
+	}
 	go func() {
 		var raw any
-		if err := a.bdCall(st, "GET", "/api/herdr/models?agent="+url.QueryEscape(agent), nil, &raw); err != nil {
-			a.update(func() { delete(st.models, agent) })
+		if err := a.bdCall(st, "GET", path, nil, &raw); err != nil {
+			a.update(func() { delete(st.models, key) })
 			return
 		}
 		launch := herdr.ParseAgentLaunch(raw)
@@ -1096,8 +1101,8 @@ func (a *App) bdAgentModels(st *bdState, agent string) []chModelOpt {
 			if st.launches == nil {
 				st.launches = map[string]herdr.AgentLaunch{}
 			}
-			st.launches[agent] = launch
-			st.models[agent] = opts
+			st.launches[key] = launch
+			st.models[key] = opts
 		})
 		// A list still loading or empty (a remote computer's agent CLI
 		// slow to answer) is asked again, or the board kept no model
@@ -1105,24 +1110,67 @@ func (a *App) bdAgentModels(st *bdState, agent string) []chModelOpt {
 		if lgLaunchStale(launch) {
 			time.Sleep(lgLaunchRetry)
 			a.update(func() {
-				delete(st.models, agent)
-				delete(st.launches, agent)
+				delete(st.models, key)
+				delete(st.launches, key)
 			})
 		}
 	}()
 	return nil
 }
 
-// bdAgentLaunch returns the full AgentLaunch options for agent on st's
-// computer, triggering a fetch if not yet requested.
-func (a *App) bdAgentLaunch(st *bdState, agent string) (herdr.AgentLaunch, bool) {
-	if l, ok := st.launches[agent]; ok {
+// bdAgentLaunch returns the full AgentLaunch options for agent in cwd on
+// st's computer, triggering a fetch if not yet requested.
+func (a *App) bdAgentLaunch(st *bdState, cwd, agent string) (herdr.AgentLaunch, bool) {
+	key := lgLaunchKey(cwd, agent)
+	if l, ok := st.launches[key]; ok {
 		return l, true
 	}
-	if _, ok := st.models[agent]; !ok {
-		a.bdAgentModels(st, agent)
+	if _, ok := st.models[key]; !ok {
+		a.bdAgentModels(st, cwd, agent)
 	}
 	return herdr.AgentLaunch{}, false
+}
+
+// bdFormPlace is the place form f's agent would start in, a card's own or its
+// board's: the text, and the workspace it names (none: a folder).
+func bdFormPlace(st *bdState, s *herdr.Store, f *bdForm, card bool) (string, herdr.Workspace) {
+	place := f.place
+	if card && place == "" {
+		if bd := st.board(); bd != nil {
+			if place = bd.Workspace; place == "" {
+				place = bd.Cwd
+			}
+		}
+	}
+	if place != "" {
+		for _, w := range s.State().Snapshot.Workspaces {
+			if w.Label == place || w.ID == place {
+				return place, w
+			}
+		}
+	}
+	return place, herdr.Workspace{}
+}
+
+// bdPlaceCwd is that place's folder, "" when it isn't known: one inside WSL
+// has the distro's agents and models, not Windows' (Discord: jym).
+func (a *App) bdPlaceCwd(f *bdForm, card bool) string {
+	st := a.bdSt()
+	if a.hds.reg == nil {
+		return ""
+	}
+	s := a.hds.reg.Store(st.host)
+	if s == nil {
+		return ""
+	}
+	place, w := bdFormPlace(st, s, f, card)
+	if w.ID != "" {
+		return w.Folder
+	}
+	if strings.HasPrefix(place, "/") || strings.HasPrefix(place, `\\`) || len(place) > 2 && place[1] == ':' {
+		return place
+	}
+	return ""
 }
 
 // bdInstalled is the agents installed where form f's agent would start:
@@ -1137,22 +1185,8 @@ func (a *App) bdInstalled(f *bdForm, card bool) []herdr.AgentKind {
 	if s == nil {
 		return nil
 	}
-	place := f.place
-	if card && place == "" {
-		if bd := st.board(); bd != nil {
-			if place = bd.Workspace; place == "" {
-				place = bd.Cwd
-			}
-		}
-	}
-	snap := s.State().Snapshot
-	ws := ""
-	for _, w := range snap.Workspaces {
-		if place != "" && (w.Label == place || w.ID == place) {
-			ws = w.ID
-			break
-		}
-	}
+	place, w := bdFormPlace(st, s, f, card)
+	ws := w.ID
 	key := "ws:" + ws
 	if ws == "" {
 		key = "dir:" + place
