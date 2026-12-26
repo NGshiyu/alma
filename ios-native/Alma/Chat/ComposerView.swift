@@ -93,6 +93,7 @@ struct ComposerView: View {
     /// This hold began on the mic at the field's end: its words join the
     /// typed text instead of sending.
     @State private var holdByMic = false
+    @State private var holdByFieldMic = false
     /// A word under the field after a hold that sent nothing.
     @State private var holdNote: String?
     @State private var holdNoteTask: Task<Void, Never>?
@@ -177,6 +178,14 @@ struct ComposerView: View {
     private var micShown: Bool {
         if hold != nil { return holdByMic }
         return holdAvailable && !text.isEmpty
+    }
+    /// The empty field's own mic, at its end: one tap dictates, with no word
+    /// typed first (Discord: watsonldac). Held, it talks and sends as the
+    /// field does. With words typed there is Send to miss, and `micShown`
+    /// takes over above the composer.
+    private var fieldMicShown: Bool {
+        if hold != nil { return holdByFieldMic }
+        return model.editing == nil && !tapDictating && text.isEmpty
     }
     private var currentModel: ModelInfo? { app.models.first { $0.id == (model.thread?.model ?? app.selectedModel) } }
     private var hasVision: Bool { currentModel?.vision ?? true }
@@ -308,6 +317,7 @@ struct ComposerView: View {
     private var trailingAccessoryWidth: CGFloat {
         (optimizeShown ? Self.micWidth : 0)
             + (optimizeUndoShown ? Self.micWidth : 0)
+            + (fieldMicShown ? Self.micWidth : 0)
     }
 
     /// The mic once there is text (Discord: Been), drawn by the chat beside
@@ -319,6 +329,26 @@ struct ComposerView: View {
                            onMove: aimHold,
                            onRelease: micReleased,
                            onInterrupted: interruptHold)
+    }
+
+    private var fieldMicButton: some View {
+        Image(systemName: "mic")
+            .font(.system(size: 15, weight: .regular))
+            .foregroundStyle(Theme.Personal.ink.opacity(0.55))
+            .frame(width: Self.micWidth, height: 36)
+            .opacity(hold == nil ? 1 : 0)
+            .overlay {
+                HoldToTalkZone(onTap: startTapDictation,
+                               onHoldBegan: { beginHold(byZone: true, byFieldMic: true) },
+                               onMove: aimHold,
+                               onRelease: micReleased,
+                               onInterrupted: interruptHold)
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Dictate")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { startTapDictation() }
+            .accessibilityIdentifier("composerFieldMic")
     }
 
     private var fieldOptimizeUndoButton: some View {
@@ -382,10 +412,11 @@ struct ComposerView: View {
 
     @ViewBuilder
     private var fieldTrailingAccessories: some View {
-        if optimizeShown || optimizeUndoShown {
+        if optimizeShown || optimizeUndoShown || fieldMicShown {
             HStack(spacing: 0) {
                 if optimizeUndoShown { fieldOptimizeUndoButton }
                 if optimizeShown { fieldOptimizeButton }
+                if fieldMicShown { fieldMicButton }
             }
             .padding(.trailing, pieces ? 6 : 0)
         }
@@ -536,7 +567,6 @@ struct ComposerView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(minHeight: pieces ? Self.pieceSize : nil)
-        .overlay(alignment: .bottomTrailing) { fieldTrailingAccessories }
         .overlay {
             if holdZone {
                 HoldToTalkZone(onTap: { requestFocus() },
@@ -546,6 +576,8 @@ struct ComposerView: View {
                                onInterrupted: interruptHold)
             }
         }
+        // Over the hold zone, or a tap on the empty field's mic only focused.
+        .overlay(alignment: .bottomTrailing) { fieldTrailingAccessories }
         .background {
             HistorySwipe(enabled: hold == nil && !tapDictating && model.editing == nil, onSwipe: recallHistory)
         }
@@ -1362,13 +1394,14 @@ struct ComposerView: View {
         Task { await dictation.start() }
     }
 
-    private func beginHold(byZone: Bool, byMic: Bool = false) {
+    private func beginHold(byZone: Bool, byMic: Bool = false, byFieldMic: Bool = false) {
         // Words still settling or being polished keep the panel: a second
         // press must not start over and drop them.
         guard hold == nil else { return }
         Haptics.impact(.medium)
         holdByZone = byZone
         holdByMic = byMic
+        holdByFieldMic = byFieldMic
         // As in WeChat, the keyboard goes away for the recording.
         dismissFocus()
         holdNoteTask?.cancel()
@@ -1394,7 +1427,7 @@ struct ComposerView: View {
         if aim.onButton { Haptics.impact(.rigid) } else { Haptics.selection() }
     }
 
-    /// The field mic let go: a tap dictates into the field; a hold ends as usual.
+    /// A mic let go: a tap dictates into the field; a hold ends as usual.
     private func micReleased(_ outcome: HoldToTalk.Outcome) {
         if outcome == .tap { startTapDictation() } else { endHold(outcome) }
     }

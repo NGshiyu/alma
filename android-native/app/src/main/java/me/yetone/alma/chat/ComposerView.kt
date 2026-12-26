@@ -118,6 +118,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -359,6 +361,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     // The hold is owned by the zone over the resting field (the focused
     // field's long press selects text, never talks).
     var holdByZone by remember { mutableStateOf(true) }
+    var holdByFieldMic by remember { mutableStateOf(false) }
     // The field holds words said by hold to talk (its Edit): when they are
     // sent, Alma's reply is read out, as it is when letting go sends them.
     var heldWords by remember { mutableStateOf(false) }
@@ -420,11 +423,16 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     // the mic at the field's end (iOS's micShown).
     val micInField = hold == null && !tapDictating && !handsFree && model.editing == null &&
         !textEmpty
+    // The empty field's own mic, at its end: one tap dictates, with no word
+    // typed first (Discord: watsonldac). Held, it talks and sends as the
+    // field does. Alma's own chat has the big one in Send's place already.
+    val fieldMic = tools && if (hold != null) holdByFieldMic else !tapDictating && !handsFree && model.editing == null && textEmpty
     val showOptimize = hold == null && !tapDictating && !handsFree &&
         (promptOptimizer.isOptimizing || !textBlank && app?.settings?.shows(Feature.PromptOptimize) != false)
     val showOptimizeUndo = hold == null && !tapDictating && !handsFree && promptOptimizer.canUndo
     val trailingAccessoryDp = (if (showOptimize) 30.dp else 0.dp) +
-        (if (showOptimizeUndo) 30.dp else 0.dp)
+        (if (showOptimizeUndo) 30.dp else 0.dp) +
+        (if (fieldMic) 30.dp else 0.dp)
     LaunchedEffect(holdNote) {
         if (holdNote != null) {
             delay(3000)
@@ -821,6 +829,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         holdSettled = null
         holdStartedAt = android.os.SystemClock.uptimeMillis()
         holdByZone = byZone
+        holdByFieldMic = false
         hold = HoldPhase.Recording
         dictation.start(record = true)
         return true
@@ -1661,7 +1670,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                 }
                 // Words in the field: quiet monochrome prompt optimize + undo
                 // right beside the mic at the field's end.
-                if (showOptimize || showOptimizeUndo) {
+                if (showOptimize || showOptimizeUndo || fieldMic) {
                     Row(
                         Modifier.align(Alignment.BottomEnd),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1715,6 +1724,32 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                                     Sym("sparkles", sysFont(15), Theme.Personal.ink.copy(alpha = 0.55f))
                                 }
                             }
+                        }
+                        if (fieldMic) {
+                            fun dictate() {
+                                Haptics.impact(Haptics.Impact.Light)
+                                focusManager.clearFocus()
+                                startTapDictation()
+                            }
+                            Box(
+                                Modifier.size(30.dp, 24.dp).testTag("composerFieldMic")
+                                    .holdToTalkZone(
+                                        onTap = ::dictate,
+                                        onBegin = { beginHold(byZone = true).also { holdByFieldMic = it } },
+                                        onMove = ::aimHold,
+                                        onRelease = ::endHold,
+                                        onInterrupted = ::interruptHold,
+                                    )
+                                    // A node of its own: the field around it
+                                    // merges what it holds, and TalkBack
+                                    // would never find the mic.
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = L10n.tr("Dictate")
+                                        role = androidx.compose.ui.semantics.Role.Button
+                                        onClick { dictate(); true }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) { if (hold == null) Sym("mic", sysFont(15), Theme.Personal.ink.copy(alpha = 0.55f)) }
                         }
                     }
                 }
