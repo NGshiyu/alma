@@ -838,6 +838,7 @@ func leadContext(ref, goal, more string, children []contextChild) string {
 		"- `alma lead status`: every thread and its state.\n" +
 		"- `alma lead archive <n>`: hide a thread that is finished with.\n" +
 		"Run independent pieces in parallel (spawn them all, then wait). A piece is done when its report says what was run and what that showed, and that covers the brief; when it does not, send the thread back (`alma lead send <n>`) before you tell the user it is done.\n" +
+		"Before you start another round of work or widen the scope, hold it against the goal and the user's latest instructions: what would it change for them? When what the threads found already answers the goal, stop and report it instead of refining one piece further. That never drops something the user asked for, or a real problem that is still open. Make this check silently, unless the direction really changes or the choice is the user's.\n" +
 		more +
 		"What you tell the user is one digest of all the threads, complete on its own, in place of your last one — not a message per thread. Group it by who has to act, leave out empty groups, and use a short table when there are several threads:\n" +
 		"- Needs you: the thread, what it asks (a permission prompt or a question in its chat), and what each answer leads to (\"yes: it merges and goes out\").\n" +

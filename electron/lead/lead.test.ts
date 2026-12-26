@@ -87,7 +87,7 @@ describe('lead core', () => {
         expect(c).toContain('Goal: Ship it');
         expect(c).toContain('#1 A — Alma, working');
         // One digest by who has to act, and nothing is done without evidence.
-        for (const w of ['one digest of all the threads', '- Needs you:', '- Finished:', '- Running:', 'what was run and what that showed']) expect(c).toContain(w);
+        for (const w of ['one digest of all the threads', '- Needs you:', '- Finished:', '- Running:', 'what was run and what that showed', "hold it against the goal and the user's latest instructions", 'never drops something the user asked for']) expect(c).toContain(w);
         expect(r).toContain('without saying what it ran and what that showed goes back');
         const b = childBrief({ leadTitle: 'L', leadRef: 'alma:l', title: 'T', brief: 'Do it.', n: 3 });
         expect(b).toContain('what you checked, as each command or step you ran and what it showed');

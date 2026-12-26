@@ -165,6 +165,9 @@ func TestReportAndContext(t *testing.T) {
 	for _, x := range []struct{ in, want string }{
 		{c, "one digest of all the threads"}, {c, "- Needs you:"}, {c, "- Finished:"}, {c, "- Running:"},
 		{c, "what was run and what that showed"},
+		// More work has to be worth it to the user, and stopping drops nothing they asked for (Been).
+		{c, "hold it against the goal and the user's latest instructions"},
+		{c, "never drops something the user asked for"},
 		{r, "without saying what it ran and what that showed goes back"},
 		{b, "what you checked, as each command or step you ran and what it showed"},
 		{b, "its options and what each one leads to"},
