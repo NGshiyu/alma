@@ -3186,7 +3186,7 @@ func (t *turn) execInNode(name string, input any, opts ai.ToolExecutionOptions) 
 	if err != nil || jsjson.IsUndefined(input) || input == nil {
 		in = json.RawMessage("{}")
 	}
-	msgs, _ := json.Marshal(opts.Messages)
+	msgs := nodeToolMessages(opts.Messages)
 	resp, err := t.bridge().TurnTool(ctx, nodebridge.TurnToolRequest{TurnID: t.p.TurnID, ToolCallID: opts.ToolCallID, ToolName: name, Input: in, Messages: msgs, Validated: true, Rearview: t.takeRearview(), Gated: gated, BashEnv: t.nodeBashEnv(name)})
 	if err != nil {
 		return nil, err

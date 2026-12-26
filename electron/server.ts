@@ -780,6 +780,7 @@ import {
     materializeAttachment,
     missingAttachmentNote,
     savedAttachmentNote,
+    sentFileNote,
 } from './services/attachmentFiles';
 import {
     addAttachmentPathNotes,
@@ -14791,6 +14792,21 @@ Write it in the same language as the user's message (or the agent's reply if the
                         if (fileUrl && !fileUrl.startsWith('data:')) {
                             const inlined = await this.inlineLocalFileUrl(fileUrl, part.mediaType);
                             if (inlined) {
+                                // A model turn takes pictures only: a video the
+                                // agent sent goes as its path, not as 60 MB of
+                                // base64 in every request (postmortem 604).
+                                const sent = part.mediaType && !part.mediaType.startsWith('image/') ? decodeDataUrl(inlined)?.data : undefined;
+                                if (sent?.length) {
+                                    const filename = (part as { filename?: string }).filename;
+                                    let saved: string | undefined;
+                                    try {
+                                        saved = await materializeAttachment(this.attachmentsDir, sent, filename, part.mediaType);
+                                    } catch (e) {
+                                        console.error("[processFilePartsToText] Failed to save the assistant's file for tools:", e);
+                                    }
+                                    content.push({ type: 'text', text: sentFileNote(filename, part.mediaType, sent.length, saved) });
+                                    continue;
+                                }
                                 const semi = inlined.indexOf(';');
                                 const inlinedType = semi > 5 ? inlined.slice(5, semi) : part.mediaType;
                                 content.push({ ...part, mediaType: inlinedType, data: inlined } as typeof part);
