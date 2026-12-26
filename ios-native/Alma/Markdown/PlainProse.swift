@@ -39,6 +39,8 @@ final class PlainProse {
     }
 
     let rows: [Row]
+    /// How many views they are drawn as: a text each, and the markers.
+    let views: Int
     /// The size of its text, as MarkdownUI rounds it.
     let size: CGFloat
     /// The size of a list's dots, as MarkdownUI rounds it.
@@ -50,6 +52,7 @@ final class PlainProse {
 
     private init(rows: [Row], size: CGFloat, pages: Bool) {
         self.rows = rows
+        views = rows.count + rows.count { $0.marker != nil }
         self.size = size
         self.pages = pages
         sites = Array(Set(rows.flatMap { $0.pieces.compactMap(\.site) }))
@@ -318,7 +321,11 @@ struct PlainProseLayout: Layout {
         var middles: [Int: CGFloat] = [:]
     }
 
+    /// Empty unless every row's views are there. iOS 17 at times asks with
+    /// fewer of them, as a page is opened or scrolled, and reading the first
+    /// one missing closed the app (postmortem/619).
     func makeCache(subviews: Subviews) -> Cache {
+        guard subviews.count == prose.views else { return Cache() }
         let least = (prose.size * 1.5).rounded()
         var cache = Cache(), widths: [Int: CGFloat] = [:], at = 0
         for (r, row) in prose.rows.enumerated() {
@@ -344,7 +351,15 @@ struct PlainProseLayout: Layout {
 
     func updateCache(_ cache: inout Cache, subviews: Subviews) { cache = makeCache(subviews: subviews) }
 
+    /// Whether the rows can be laid out, `cache` read for these views.
+    private func isWhole(_ subviews: Subviews, _ cache: inout Cache) -> Bool {
+        guard subviews.count == prose.views else { return false }
+        if cache.starts.count != prose.rows.count { cache = makeCache(subviews: subviews) }
+        return true
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        guard isWhole(subviews, &cache) else { return .zero }
         var size = CGSize.zero, at = 0
         for (r, row) in prose.rows.enumerated() {
             if row.marker != nil { at += 1 }
@@ -360,6 +375,7 @@ struct PlainProseLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        guard isWhole(subviews, &cache) else { return }
         var y = bounds.minY, at = 0
         for (r, row) in prose.rows.enumerated() {
             y += row.top
