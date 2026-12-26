@@ -519,6 +519,7 @@
             "resumeHint": "この中断地点から新しい実行をやり直します。",
             "resumeFailed": "中断されたタスクの再開に失敗しました",
             "noOutput": "出力なし",
+            "noOutputYet": "まだ出力はありません",
             "statusCompletedNoOutput": "タスクは完了しました（テキスト出力なし）",
             "statusFailedNoDetail": "タスクは失敗しました（エラー詳細なし）",
             "statusNotFound": "タスクが見つかりません（クリーンアップされた可能性があります）",

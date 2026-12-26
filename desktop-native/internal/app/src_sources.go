@@ -212,6 +212,7 @@ func (a *App) srcSourcesList(c *ui.Context, p *theme.Palette, key string, result
 			mcChevron(c, ch, st.open)
 		})
 		if trig.Clicked() {
+			a.w5FloorLetGo(c)
 			st.open = !st.open
 		}
 		a.msgCollapse(c, "src:"+key, st.open, func() {

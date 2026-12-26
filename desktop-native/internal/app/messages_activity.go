@@ -1053,6 +1053,7 @@ func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segK
 		}
 		wrap.Children(func() {
 			if a.msgToolRow(c, p, msgRowHeld(pt, a.msgHeld(pt)), open).Clicked() && !forced {
+				a.w5FloorLetGo(c)
 				s.rows[rowKey] = !open
 			}
 			a.msgCollapse(c, rowKey+"/detail", open, func() {

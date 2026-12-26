@@ -519,6 +519,7 @@
             "resumeHint": "会从当前中断点重新启动一轮新的运行。",
             "resumeFailed": "恢复中断任务失败",
             "noOutput": "无输出",
+            "noOutputYet": "还没有输出",
             "statusCompletedNoOutput": "任务已完成，无文本输出",
             "statusFailedNoDetail": "任务已失败，未提供错误详情",
             "statusNotFound": "未找到该任务，可能已被清理",

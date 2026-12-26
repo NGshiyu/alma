@@ -520,6 +520,7 @@
             "resumeHint": "Starts a fresh retry from this interruption point.",
             "resumeFailed": "Failed to resume the interrupted task",
             "noOutput": "No output",
+            "noOutputYet": "Nothing written yet",
             "statusCompletedNoOutput": "Task completed with no text output",
             "statusFailedNoDetail": "Task failed with no error details",
             "statusNotFound": "Task not found — it may have been cleaned up",
