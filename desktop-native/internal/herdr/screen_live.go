@@ -377,12 +377,19 @@ type ScreenDisplay struct {
 
 // ScreenQuality is a viewer's video preset: the short edge's ceiling in
 // pixels (0: the screen's own), frames a second and kilobits a second.
+// Hold keeps the picture that sharp on a slow link, which then costs
+// frames.
 type ScreenQuality struct {
 	MaxShort, FPS, Kbps int
+	Hold                bool
 }
 
 func (q ScreenQuality) msg() map[string]any {
-	return map[string]any{"maxShort": q.MaxShort, "fps": q.FPS, "kbps": q.Kbps}
+	m := map[string]any{"maxShort": q.MaxShort, "fps": q.FPS, "kbps": q.Kbps}
+	if q.Hold {
+		m["hold"] = true
+	}
+	return m
 }
 
 // ScreenWindow is a window shown alone: a browser a link was opened in.

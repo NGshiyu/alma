@@ -19,7 +19,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// hdtRemoteQualities are the phone's presets (ScreenQuality.swift).
+// hdtRemoteQualities are the phone's presets (ScreenQuality.swift); HD and
+// Native are held, as there.
 var hdtRemoteQualities = []struct {
 	id, key, title string
 	q              herdr.ScreenQuality
@@ -27,8 +28,8 @@ var hdtRemoteQualities = []struct {
 	{"saver", "qSaver", "Data Saver", herdr.ScreenQuality{MaxShort: 720, FPS: 24, Kbps: 1200}},
 	{"balanced", "qBalanced", "Balanced", herdr.ScreenQuality{MaxShort: 1080, FPS: 30, Kbps: 4000}},
 	{"smooth", "qSmooth", "Smooth", herdr.ScreenQuality{MaxShort: 1080, FPS: 60, Kbps: 8000}},
-	{"hd", "qHD", "HD", herdr.ScreenQuality{MaxShort: 1440, FPS: 60, Kbps: 16000}},
-	{"native", "qNative", "Native", herdr.ScreenQuality{MaxShort: 0, FPS: 60, Kbps: 30000}},
+	{"hd", "qHD", "HD", herdr.ScreenQuality{MaxShort: 1440, FPS: 60, Kbps: 16000, Hold: true}},
+	{"native", "qNative", "Native", herdr.ScreenQuality{MaxShort: 0, FPS: 60, Kbps: 30000, Hold: true}},
 }
 
 const hdtRemoteQualityPref = "herdr-remote-screen-quality"
