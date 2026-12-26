@@ -29,6 +29,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/winpath"
 )
 
 // AgentModel is AgentModel: what `--model` takes, the model's own name
@@ -597,7 +598,7 @@ func runListCommand(name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	home, _ := os.UserHomeDir()
-	host := acpsession.Host{GOOS: runtime.GOOS, Home: home, Getenv: os.Getenv, Environ: os.Environ}
+	host := acpsession.Host{GOOS: runtime.GOOS, Home: home, Getenv: os.Getenv, Environ: os.Environ, FreshPath: winpath.Now}
 	pathKey, pathVal := host.AugmentedAcpPath()
 	bin := name
 	env := withEnvVar(os.Environ(), pathKey, pathVal)

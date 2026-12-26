@@ -27,6 +27,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/winpath"
 	"github.com/yetone/alma/server-go/internal/workspaces"
 )
 
@@ -171,6 +172,10 @@ type InstalledAgentsOptions struct {
 	Environ func() []string
 	// OnPath is agentsOnPath() (nil: the augmented PATH and agy's folder).
 	OnPath func() map[string]bool
+
+	// FreshPath is Windows' PATH as it is now (nil: this computer's).
+	FreshPath func() string
+
 	// Run runs a probe and answers its stdout, partial on a timeout (nil:
 	// exec with windowsHide).
 	Run func(ctx context.Context, name string, args []string, dir string, env []string) string
@@ -216,8 +221,11 @@ func NewInstalledAgents(o InstalledAgentsOptions) *InstalledAgents {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	if o.FreshPath == nil {
+		o.FreshPath = winpath.Now
+	}
 	if o.OnPath == nil {
-		host := acpsession.Host{GOOS: o.GOOS, Home: o.Home, Getenv: o.Getenv, Environ: o.Environ}
+		host := acpsession.Host{GOOS: o.GOOS, Home: o.Home, Getenv: o.Getenv, Environ: o.Environ, FreshPath: o.FreshPath}
 		o.OnPath = func() map[string]bool {
 			_, p := host.AugmentedAcpPath()
 			return AgentsOnPath(p, o.GOOS, host.DefaultAgyBinaryPath())
