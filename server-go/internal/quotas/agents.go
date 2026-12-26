@@ -334,20 +334,26 @@ func newest(dir string) (at time.Time) {
 	return at
 }
 
-// Agy reads `agy usage`, when the Antigravity CLI is signed in here and one
-// of its conversations went on since the last read: the command starts agy
-// and asks the vendor.
+// Agy reads `agy usage`, when one of the Antigravity CLI's conversations went
+// on since the last read: the command starts agy and asks the vendor.
+//
+// Only agy knows whether it is signed in. Its login is in the system's
+// keyring; the antigravity-oauth-token file is there only where agy could not
+// reach one (over SSH, in its daemon), so on most computers there is none.
+// Signed out, `agy usage` says so and ends, and asks for no login.
 func Agy(home func() string, usage func(ctx context.Context) ([]acproutes.Window, error)) Source {
 	dir := func() string { return filepath.Join(home(), ".gemini", "antigravity-cli") }
 	return Source{
 		Name: "agy", Every: agyEvery,
 		Due: func(last time.Time) bool { return newest(filepath.Join(dir(), "conversations")).After(last) },
 		Read: func(ctx context.Context, _ bool) ([]Account, bool) {
-			// Signed out, agy would ask for a login nobody wanted.
-			if modTime(filepath.Join(dir(), "antigravity-oauth-token")).IsZero() {
-				return nil, true
+			if modTime(filepath.Join(dir(), "conversations")).IsZero() {
+				return nil, true // never used here
 			}
 			rows, err := usage(ctx)
+			if err != nil && strings.Contains(err.Error(), "sign in") {
+				return nil, true
+			}
 			if err != nil || len(rows) == 0 {
 				return nil, false
 			}

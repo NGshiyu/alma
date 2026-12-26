@@ -158,23 +158,37 @@ func TestClaudeAsksTheVendorOnlyWhenItMust(t *testing.T) {
 	}
 }
 
-func TestAgyOnlyWhenSignedIn(t *testing.T) {
+// TestAgySignedInHasNoTokenFile: agy keeps its login in the system's keyring,
+// and a row that waited for the token file was shown on hardly any computer
+// (X: @Coffee12s).
+func TestAgySignedInHasNoTokenFile(t *testing.T) {
 	home, ran := t.TempDir(), 0
+	rows := []acproutes.Window{{Group: "Gemini", Window: "fiveHour", Remaining: 90}, {Group: "Gemini", Window: "weekly", Remaining: 25.5, ResetsAt: "2099-01-01T00:00:00Z"}}
+	var fails error
 	src := Agy(func() string { return home }, func(context.Context) ([]acproutes.Window, error) {
 		ran++
-		if ran > 1 {
-			return nil, errors.New("no")
+		if fails != nil {
+			return nil, fails
 		}
-		return []acproutes.Window{{Group: "Gemini", Window: "fiveHour", Remaining: 90}, {Group: "Gemini", Window: "weekly", Remaining: 25.5, ResetsAt: "2099-01-01T00:00:00Z"}}, nil
+		return rows, nil
 	})
-	if got, ok := src.Read(context.Background(), true); !ok || got != nil || ran != 0 {
-		t.Fatalf("signed out: %+v, ran %d", got, ran)
+	if got, ok := src.Read(context.Background(), true); !ok || got != nil || ran != 0 || src.Due(time.Time{}) {
+		t.Fatalf("never used here: %+v, ran %d", got, ran)
 	}
-	write(t, filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), "x", time.Now())
+	write(t, filepath.Join(home, ".gemini", "antigravity-cli", "conversations", "a.db"), "x", time.Now())
+	if !src.Due(time.Time{}) {
+		t.Error("a first conversation isn't due")
+	}
 	got, ok := src.Read(context.Background(), false)
 	if !ok || len(got) != 1 || got[0].Windows[0] != (Window{Name: "5 hours", Group: "Gemini", Used: 10}) || got[0].Windows[1].Used != 74.5 || got[0].Windows[1].Name != "Weekly" {
 		t.Fatalf("%v %+v", ok, got)
 	}
+	// What agy 1.6.4 prints when nobody is signed in: an answer, no account.
+	fails = errors.New("Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.")
+	if got, ok := src.Read(context.Background(), false); !ok || got != nil {
+		t.Errorf("signed out: %v %+v", ok, got)
+	}
+	fails = errors.New("no")
 	if _, ok = src.Read(context.Background(), false); ok {
 		t.Error("a failed run counts as an answer")
 	}
