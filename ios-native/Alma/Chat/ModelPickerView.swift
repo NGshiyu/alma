@@ -246,6 +246,19 @@ struct ModelPickerView: View {
         return shared
     }
 
+    /// What the composer's button calls a model: its name, and under it only
+    /// what tells it from another of that name.
+    struct ButtonName: Equatable { let title: String; let detail: String? }
+
+    static func buttonNames(_ models: [ModelInfo]) -> [String: ButtonName] {
+        let shared = sharedNames(models)
+        let rows = models.map { rowText($0, shared: shared) }
+        let count = Dictionary(rows.map { ($0.title, 1) }, uniquingKeysWith: +)
+        return Dictionary(zip(models, rows).map { m, row in
+            (m.id, ButtonName(title: row.title, detail: count[row.title, default: 0] > 1 ? row.detail : nil))
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
     private static func sharedKey(_ m: ModelInfo) -> String { m.providerId + "\u{1}" + m.name }
 
     static func levels(_ m: ModelInfo) -> [String] {

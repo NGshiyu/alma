@@ -1,6 +1,6 @@
 import SwiftUI
 
-// A full sheet from a window of its own.
+// A sheet from a window of its own.
 //
 // A sheet raised from a page tells that page about it, twice when it opens
 // and twice when it goes: UIKit dims its tint, lifts its glass (a trait), and
@@ -14,32 +14,52 @@ import SwiftUI
 // as a sheet comes up, which a page in another window can't do, and on an
 // iPad or an iPhone Duo a sheet isn't the whole screen. Those keep SwiftUI's.
 //
+// A chat behind a sheet costs as much as the chat list does: choosing a model
+// there opens and closes this way too (postmortem/605).
+//
 // What a sheet takes from the page it is on doesn't cross to another window,
 // so the page here is one that stands by itself: it gets the app, links, text
 // size and light or dark (see `AppSurroundings`), and nothing of the view
-// that shows it. Its closure is read once, when it opens.
+// that shows it. What that view hands it by value is kept up to date while
+// the sheet is open, as SwiftUI does.
 
 extension View {
-    /// `sheet(isPresented:)` for a page that stands by itself.
-    func apartSheet<Page: View>(isPresented: Binding<Bool>, stage: SheetStage, @ViewBuilder content: @escaping () -> Page) -> some View {
-        modifier(ApartSheet(isPresented: isPresented, stage: stage, page: content))
+    /// `sheet(isPresented:)` for a page that stands by itself. A page that
+    /// sets its own `presentationDetents` says them here as well: UIKit
+    /// raises the sheet, and doesn't hear them from the page.
+    func apartSheet<Page: View>(isPresented: Binding<Bool>, stage: SheetStage? = nil, size: SheetSize = .full, @ViewBuilder content: @escaping () -> Page) -> some View {
+        modifier(ApartSheet(isPresented: isPresented, size: size, page: content, stage: stage ?? SheetStage()))
     }
+}
+
+/// How far up a sheet comes.
+enum SheetSize {
+    /// All the way, with a bar of its own to close it.
+    case full
+    /// All the way, with a grabber.
+    case tall
+    /// Halfway, with a grabber to pull it all the way.
+    case half
 }
 
 private struct ApartSheet<Page: View>: ViewModifier {
     @Binding var isPresented: Bool
-    let stage: SheetStage
+    let size: SheetSize
     let page: () -> Page
+    /// One for the life of the view.
+    @State var stage: SheetStage
     @AppEnvironment private var app
     @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {
         // Fixed for the life of the app, so the page never changes branches.
         if SheetStage.applies {
+            // The stage keeps these: naming `self` or the stage in them would
+            // keep both, and the chat they come from, for good.
             content
-                .background(SheetAnchor(stage: stage, page: { [app, stage, page] in
-                    AnyView(ApartPage(stage: stage, page: page()).modifier(AppSurroundings(app: app)))
-                }, closed: { isPresented = false }))
+                .background(SheetAnchor(stage: stage, size: size, page: { [page] in AnyView(page()) }, room: { [app, weak stage] in
+                    AnyView(stage.map { ApartPage(stage: $0).modifier(AppSurroundings(app: app)) })
+                }, closed: { [shown = $isPresented] in shown.wrappedValue = false }))
                 .onChange(of: isPresented, initial: true) { _, open in stage.wants(open) }
                 .onChange(of: phase, initial: true) { _, now in stage.phase = now }
         } else {
@@ -49,19 +69,20 @@ private struct ApartSheet<Page: View>: ViewModifier {
 }
 
 /// The page with what SwiftUI hands down only inside the app's own scene.
-private struct ApartPage<Page: View>: View {
+private struct ApartPage: View {
     let stage: SheetStage
-    let page: Page
 
     var body: some View {
-        page.environment(\.scenePhase, stage.phase)
+        stage.page?().environment(\.scenePhase, stage.phase)
     }
 }
 
 /// Where the sheet is asked from: its window's scene and look are the sheet's.
 private struct SheetAnchor: UIViewRepresentable {
     let stage: SheetStage
+    let size: SheetSize
     let page: () -> AnyView
+    let room: () -> AnyView
     let closed: () -> Void
 
     final class Spot: UIView {
@@ -81,12 +102,24 @@ private struct SheetAnchor: UIViewRepresentable {
         view.isAccessibilityElement = false
         view.stage = stage
         stage.anchor = view
+        stage.room = room
         stage.page = page
+        stage.size = size
         stage.closed = closed
         return view
     }
 
-    func updateUIView(_ view: Spot, context: Context) {}
+    func updateUIView(_ view: Spot, context: Context) {
+        stage.page = page
+        stage.size = size
+        stage.closed = closed
+    }
+
+    /// The view that asked is gone, and its sheet goes with it.
+    static func dismantleUIView(_ view: Spot, coordinator: ()) {
+        guard let stage = view.stage, stage.anchor === view else { return }
+        stage.wants(false)
+    }
 }
 
 /// Opens and closes one sheet.
@@ -101,7 +134,10 @@ final class SheetStage {
 
     fileprivate var phase: ScenePhase = .active
     @ObservationIgnored fileprivate weak var anchor: UIView?
-    @ObservationIgnored fileprivate var page: (() -> AnyView)?
+    @ObservationIgnored fileprivate var room: (() -> AnyView)?
+    /// Observed: a sheet on show is drawn from the newest one.
+    fileprivate var page: (() -> AnyView)?
+    @ObservationIgnored fileprivate var size = SheetSize.full
     @ObservationIgnored fileprivate var closed: (() -> Void)?
     @ObservationIgnored private var wanted = false
     /// The sheet on show.
@@ -133,8 +169,8 @@ final class SheetStage {
     }
 
     private func make() -> Stand? {
-        guard let page, let behind = anchor?.window, let scene = behind.windowScene else { return nil }
-        return Stand(page: page(), scene: scene, behind: behind)
+        guard let room, let behind = anchor?.window, let scene = behind.windowScene else { return nil }
+        return Stand(page: room(), size: size, scene: scene, behind: behind)
     }
 
     /// One opening: the window, its empty floor, and the page raised from it.
@@ -145,7 +181,7 @@ final class SheetStage {
         private let host: Host
         private weak var behind: UIWindow?
 
-        init(page: AnyView, scene: UIWindowScene, behind: UIWindow) {
+        init(page: AnyView, size: SheetSize, scene: UIWindowScene, behind: UIWindow) {
             self.behind = behind
             window = UIWindow(windowScene: scene)
             window.windowLevel = behind.windowLevel + 1
@@ -161,6 +197,10 @@ final class SheetStage {
             floor.view.backgroundColor = .clear
             window.rootViewController = floor
             host = Host(rootView: page)
+            if size != .full, let sheet = host.sheetPresentationController {
+                sheet.detents = size == .half ? [.medium(), .large()] : [.large()]
+                sheet.prefersGrabberVisible = true
+            }
         }
 
         func show(gone: @escaping () -> Void) {

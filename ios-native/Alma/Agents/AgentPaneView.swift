@@ -3252,7 +3252,7 @@ private struct AgentSnoozeRecoveryBar: View {
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.Text.secondary.opacity(0.18), lineWidth: 0.5))
             .padding(.horizontal, Theme.Spacing.gutter)
-            .sheet(isPresented: $pickingModel) {
+            .apartSheet(isPresented: $pickingModel, size: switchPickerState.map { AgentModelSheet.size($0) } ?? .half) {
                 if let state = switchPickerState { AgentModelSheet(state: state, onModel: switchModelAndContinue) }
             }
             .task(id: (pane.agent ?? "") + "\u{0}" + (pane.cwd ?? "")) {

@@ -28,7 +28,7 @@ struct AgentModelButton: View {
         if state.showsModel {
             button
                 .onChange(of: request) { choosingModel = true }
-                .sheet(isPresented: $choosingModel) {
+                .apartSheet(isPresented: $choosingModel, size: AgentModelSheet.size(state)) {
                     AgentModelSheet(state: state, onModel: onModel)
                 }
                 .alert("Custom model", isPresented: $typing) {
@@ -103,7 +103,9 @@ struct AgentModelSheet: View {
     @State private var typed = ""
 
     private var launch: AgentLaunch { state.launch }
-    private var long: Bool { launch.models.count > 12 }
+    private var long: Bool { Self.long(launch) }
+    private static func long(_ launch: AgentLaunch) -> Bool { launch.models.count > 12 }
+    static func size(_ state: AgentPickerState) -> SheetSize { long(state.launch) ? .tall : .half }
     private var picked: String? { state.model }
 
     var body: some View {

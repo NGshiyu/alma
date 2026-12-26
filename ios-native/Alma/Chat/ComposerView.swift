@@ -243,11 +243,8 @@ struct ComposerView: View {
             .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
             .layoutValue(key: ComposerBarLayout.Yields.self, value: true)
         }
-        let shared = ModelPickerView.sharedNames(app.models)
-        let named = currentModel.map { ModelPickerView.rowText($0, shared: shared) }
-        // Under the name only what tells it from another of that name.
-        let twin = named.map { n in app.models.lazy.filter { ModelPickerView.rowText($0, shared: shared).title == n.title }.prefix(2).count > 1 } ?? false
-        ComposerModelButton(modelID: modelID, title: named?.title ?? String(localized: "Model"), detail: twin ? named?.detail : nil) {
+        let named = currentModel.flatMap { app.modelName($0.id) }
+        ComposerModelButton(modelID: modelID, title: named?.title ?? String(localized: "Model"), detail: named?.detail) {
             showModelPicker = true
         }
         .layoutValue(key: ComposerBarLayout.Leading.self, value: true)
@@ -816,7 +813,7 @@ struct ComposerView: View {
         .background { if #unavailable(iOS 26) { Rectangle().fill(Theme.Personal.page).ignoresSafeArea() } }
         .onDrop(of: [.image, .fileURL, .item], isTargeted: $dropTargeted, perform: accept)
         .cut()
-        .sheet(isPresented: $showModelPicker) {
+        .apartSheet(isPresented: $showModelPicker, size: .half) {
             ModelPickerView(threadId: model.thread?.id, threadModel: model.thread?.model, threadEffort: model.thread?.reasoningEffort, threadSpeed: model.thread?.speed)
         }
         .photosPicker(isPresented: $showPhotos, selection: $pickerItems, maxSelectionCount: 4, matching: .any(of: [.images, .videos]))

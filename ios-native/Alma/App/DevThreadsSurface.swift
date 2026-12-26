@@ -18,6 +18,15 @@ struct DevThreadsSurface: View {
             if ready { ThreadsView() } else { Color.clear }
         }
         .onAppear {
+            // ALMA_DEV_THREADS_MODELS=<n>: as many models as an account lists
+            // (hundreds, behind a router); every third doesn't think.
+            if let n = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_MODELS"].flatMap({ Int($0) }) {
+                let list: [JSONValue] = (0..<n).map { i in
+                    ["providerId": .string("p\(i / 20)"), "providerName": .string("Provider \(i / 20)"), "id": .string("model-\(i)"),
+                     "name": .string("Model number \(i)"), "capabilities": ["reasoning": .bool(i % 3 != 2), "vision": .bool(i % 2 == 0)]]
+                }
+                app.devSeedModels(list.compactMap(ModelInfo.init), selected: "p0:model-3", effort: "medium")
+            }
             guard !ready else { return }
             // ALMA_DEV_THREADS_PERSONAL=1: Alma's home first, the list pushed over it.
             UserDefaults.standard.set(ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_PERSONAL"] == "1", forKey: "home.personal")

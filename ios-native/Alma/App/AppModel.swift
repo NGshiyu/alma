@@ -112,9 +112,24 @@ final class AppModel {
     /// reads it, and the settings are read anew all the time
     /// (postmortem/331, 371).
     private(set) var folding = ActivityFolding()
-    private(set) var models: [ModelInfo] = []
+    private(set) var models: [ModelInfo] = [] {
+        didSet { modelNames = nil }
+    }
+    /// What the composer's model button says for each model, worked out once
+    /// per list: the button is drawn again with every letter typed, and each
+    /// time the whole list was read for its name (postmortem/605).
+    @ObservationIgnored private var modelNames: [String: ModelPickerView.ButtonName]?
     private(set) var threads: [ChatThread] = []
     private(set) var generatingIds: Set<String> = []
+
+    func modelName(_ id: String) -> ModelPickerView.ButtonName? {
+        // Asked first, so whoever draws the name hears of a new list.
+        let models = models
+        if let modelNames { return modelNames[id] }
+        let names = ModelPickerView.buttonNames(models)
+        modelNames = names
+        return names[id]
+    }
     /// Chats compacting right now, open here or not; see
     /// `CompactionHeal.note(_:_:in:)`. No view reads it.
     @ObservationIgnored private var compactingIds: Set<String> = []

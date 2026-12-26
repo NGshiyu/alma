@@ -7,7 +7,7 @@ import XCTest
 /// left over the app afterwards.
 @MainActor
 final class ApartSheetTests: XCTestCase {
-    @Observable final class Asked { var open = false; var over = false; var phase = ScenePhase.active }
+    @Observable final class Asked { var open = false; var over = false; var phase = ScenePhase.active; var word = "first"; var chat = true }
 
     private struct Page: View {
         let asked: Asked
@@ -33,6 +33,36 @@ final class ApartSheetTests: XCTestCase {
             // A window made by a test has no phase of its own.
             .environment(\.scenePhase, asked.phase)
         }
+    }
+
+    /// Chats, each with a sheet of its own and something only it keeps.
+    private final class Kept {}
+    private struct Chats: View {
+        let asked: Asked
+        var body: some View {
+            HStack {
+                if asked.chat { Chat(asked: asked, kept: Kept()) }
+                Color.white.apartSheet(isPresented: .constant(false)) { Text("Another") }
+            }
+        }
+    }
+    private struct Chat: View {
+        let asked: Asked
+        @State var kept: Kept
+        static weak var last: Kept?
+        static var shown: String?
+        var body: some View {
+            let word = asked.word
+            Color.white
+                .onAppear { Self.last = kept }
+                .apartSheet(isPresented: Bindable(asked).open, size: .half) { [kept] in
+                    Text(word).onChange(of: word, initial: true) { Self.shown = $1; _ = kept }
+                }
+        }
+    }
+    private func showChats() {
+        window.rootViewController = UIHostingController(rootView: Chats(asked: asked).environment(AppModel()))
+        pause(0.3)
     }
 
     private var window: UIWindow!
@@ -114,6 +144,33 @@ final class ApartSheetTests: XCTestCase {
         XCTAssertTrue(asked.open)
         asked.open = false
         wait("nothing left") { above.isEmpty }
+    }
+
+    /// The model picker of a chat (postmortem/605): halfway, with a grabber,
+    /// drawn from what the chat says now, one stage to each.
+    func testHalfwayAndKeptUpToDate() throws {
+        showChats()
+        asked.open = true
+        wait("on the screen") { above.first?.rootViewController?.presentedViewController?.isBeingPresented == false }
+        XCTAssertEqual(above.count, 1)
+        let sheet = try XCTUnwrap(above[0].rootViewController?.presentedViewController?.sheetPresentationController)
+        XCTAssertEqual(sheet.detents.map(\.identifier), [.medium, .large])
+        XCTAssertTrue(sheet.prefersGrabberVisible)
+        XCTAssertEqual(Chat.shown, "first")
+        asked.word = "second"
+        wait("the open sheet follows the chat") { Chat.shown == "second" }
+        asked.open = false
+        wait("gone") { above.isEmpty }
+    }
+
+    func testAChatThatGoesTakesItsSheetAndIsLetGo() {
+        showChats()
+        asked.open = true
+        wait("on the screen") { above.first?.rootViewController?.presentedViewController?.isBeingPresented == false }
+        XCTAssertNotNil(Chat.last)
+        asked.chat = false
+        wait("its sheet goes too") { above.isEmpty }
+        wait("nothing keeps the chat") { Chat.last == nil }
     }
 
     func testASheetOverItDoesNotCloseIt() {
