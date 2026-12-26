@@ -85,6 +85,12 @@ type ChatStream struct {
 	agyTicks     int
 	agyCopyTicks int
 	agyPending   []herdrtranscript.AgyPendingFull
+
+	// The look at agy's queue on its screen (agy_queue.go): when it was
+	// last asked for, whether one is under way, and its end, for tests.
+	agyQueueAt     float64
+	agyQueueAsking bool
+	agyQueueDone   chan struct{}
 }
 
 // ChatClose is how a stream ends: the socket's close code and reason.
@@ -285,23 +291,33 @@ func (c *ChatStream) forgetAgent(id string) {
 
 // sendQueue replays Claude Code's queue when the file moved: messages
 // typed while the agent works wait there, and the file only changes when
-// one is added or taken.
+// one is added or taken. agy's stands on its screen instead.
 func (c *ChatStream) sendQueue() {
+	if c.agy {
+		c.sendAgyQueue()
+	}
 	if c.queueChecked == c.offset {
 		return
 	}
 	c.queueChecked = c.offset
-	q, err := c.t.PendingQueue()
-	if err != nil {
-		return
+	if !c.agy {
+		q, err := c.t.PendingQueue()
+		if err != nil {
+			return
+		}
+		c.sayQueue(q)
 	}
+	// A reply or a /model or /effort changes what the picker shows.
+	_ = c.sendSettings()
+}
+
+// sayQueue sends the queue when it differs from the one last sent.
+func (c *ChatStream) sayQueue(q []herdrtranscript.QueuedMessage) {
 	queue := herdrtranscript.QueueJS(q)
 	if next := jsonx.MarshalString(queue); next != c.queued {
 		c.queued = next
 		c.out(obj("type", "queued", "queued", queue))
 	}
-	// A reply or a /model or /effort changes what the picker shows.
-	_ = c.sendSettings()
 }
 
 // sendTodosFrom pushes the updated todo list when newly streamed items carry

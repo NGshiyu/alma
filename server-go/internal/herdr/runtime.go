@@ -177,6 +177,8 @@ type Runtime struct {
 	// is what agy's task panels last said (ongoing.go).
 	Ongoing  *herdrtranscript.OngoingScan
 	agyCrons agyCronScreens
+	// agyQueue is the messages waiting in agy's panes (agy_queue.go).
+	agyQueue agyQueues
 	// The screen streams open now, by pane (index.ts screenStreams), and
 	// the holds of terminal views that closed (parkedHolds). coreHold is
 	// herdr-core's client.hold (nil without herdr-core).
@@ -409,6 +411,11 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		r.o.TranscriptPath = r.transcriptPath
 	}
 	r.Calls = &SleepCalls{Router: r.Router, Asleep: r.Sleep, Kick: r.Hub.Kick, LastUsed: r.Use.SetLastUsed, Now: r.o.Now, WakeShell: r.wakeShell, Notice: r.sleepNotice, SessionOf: r.heldAgySession, MachinePs: r.machinePs}
+	r.Calls.Prompted = func(pane, text string) {
+		if p := r.PaneSession(pane); p != nil && p.Val("agent") == "agy" {
+			r.agyQueue.prompted(pane, text, r.o.Now())
+		}
+	}
 	resumeFile := ""
 	if o.DataDir != "" {
 		resumeFile = filepath.Join(o.DataDir, "scheduled-resumes.json")

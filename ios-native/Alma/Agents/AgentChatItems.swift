@@ -741,8 +741,8 @@ private struct BoardContextFold: View {
 /// composer the way Claude Code shows them under its prompt.
 struct AgentQueuedStack: View {
     let queued: [HerdrQueuedMessage]
-    /// Claude Code's send-now key: what waits goes in at the agent's next
-    /// step rather than after its turn (Discord: xy). nil for other agents.
+    /// The agent's send-now key: what waits goes in at its next step rather
+    /// than after its turn (Discord: xy). nil for an agent without one.
     var sendNow: (() async -> Void)? = nil
     @State private var sending = false
 

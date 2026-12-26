@@ -786,8 +786,8 @@ internal fun BoardContextFold(context: String, initiallyOpen: Boolean = false) {
 @Composable
 fun AgentQueuedStack(
     queued: List<HerdrQueuedMessage>,
-    /** Claude Code's send-now key: what waits goes in at the agent's next
-     *  step rather than after its turn (Discord: xy). null for other agents. */
+    /** The agent's send-now key: what waits goes in at its next step rather
+     *  than after its turn (Discord: xy). null for an agent without one. */
     sendNow: (suspend () -> Unit)? = null,
 ) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -861,7 +861,13 @@ fun AgentQueuedStack(
 object AgentQueued {
     /** Claude Code's send-now key (ctrl+x ctrl+s): the queued messages go in
      *  at the agent's next step instead of after its turn. Not a stop. */
-    val sendNowKeys = listOf("ctrl+x", "ctrl+s")
+    val claudeKeys = listOf("ctrl+x", "ctrl+s")
+
+    /** The keys that have the agent take the queued messages now, null when it
+     *  has none (Discord: xiaoyumuxi, for agy). */
+    fun sendNowKeys(agent: String?, queued: List<HerdrQueuedMessage>): List<String>? =
+        if (agent == "claude") claudeKeys else queued.firstOrNull { it.sendKeys.isNotEmpty() }?.sendKeys
+
     private val pasted = Regex("</?pasted_content[^>]*>")
 
     /** Bracketed-paste prompts come back from Claude Code wrapped in

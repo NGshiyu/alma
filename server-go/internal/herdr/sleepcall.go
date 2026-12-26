@@ -46,6 +46,9 @@ type SleepCalls struct {
 	// WakeShell runs a resting terminal's shell again (corerest.go) before
 	// the agent is started in it; nil: none rests.
 	WakeShell func(paneID string) error
+
+	// Prompted hears of each message on its way to a pane (nil: nobody).
+	Prompted func(pane, text string)
 	// Notice leaves a line in a chat's terminal once its agent is asleep,
 	// so the shell it is left with reads as sleep, not a crash (Discord:
 	// ylorn); nil: none.
@@ -109,6 +112,9 @@ func (c *SleepCalls) randHex() string {
 // Call is call(): a call that types into a sleeping chat wakes its agent
 // first (WakeTarget); pane.get shows a sleeping pane as its agent's.
 func (c *SleepCalls) Call(method string, params any, timeout time.Duration) (any, error) {
+	if pane, text, ok := promptedText(method, params); ok && c.Prompted != nil {
+		c.Prompted(pane, text)
+	}
 	if target, ok := WakeTarget(method, params); ok && c.Asleep.Has(target) {
 		if err := c.WakePane(target); err != nil {
 			return nil, err

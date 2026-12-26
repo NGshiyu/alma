@@ -1150,15 +1150,19 @@ struct HerdrChatItem: Identifiable, Hashable, Sendable {
     }
 }
 
-/// A message waiting in Claude Code's queue until the agent takes it.
+/// A message waiting in the agent's queue until it takes it.
 struct HerdrQueuedMessage: Identifiable, Hashable, Sendable {
     var id: String
     var text: String
+    /// The keys that have the agent take what waits at its next step, read off
+    /// its screen (agy's alt+m); Claude Code's are `HerdrQueue.claudeKeys`.
+    var sendKeys: [String]
 
     init?(_ j: JSONValue) {
         guard let id = j["id"]?.string, let text = j["text"]?.string else { return nil }
         self.id = id
         self.text = text
+        sendKeys = (j["send_keys"]?.array ?? []).compactMap(\.string)
     }
 
     static func list(_ j: JSONValue?) -> [HerdrQueuedMessage] { (j?.array ?? []).compactMap(HerdrQueuedMessage.init) }
@@ -1167,7 +1171,13 @@ struct HerdrQueuedMessage: Identifiable, Hashable, Sendable {
 enum HerdrQueue {
     /// Claude Code's send-now key (ctrl+x ctrl+s): the queued messages go in
     /// at the agent's next step instead of after its turn. Not a stop.
-    static let sendNowKeys = ["ctrl+x", "ctrl+s"]
+    static let claudeKeys = ["ctrl+x", "ctrl+s"]
+
+    /// The keys that have the agent take the queued messages now, nil when it
+    /// has none (Discord: xiaoyumuxi, for agy).
+    static func sendNowKeys(_ agent: String?, _ queued: [HerdrQueuedMessage]) -> [String]? {
+        agent == "claude" ? claudeKeys : queued.first { !$0.sendKeys.isEmpty }?.sendKeys
+    }
 }
 
 /// What a Claude Code session runs on, as the Mac reads it from the

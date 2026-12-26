@@ -959,14 +959,20 @@ data class HerdrChatTurn(val id: String, val text: String) {
     }
 }
 
-/** A message waiting in Claude Code's queue until the agent takes it. */
+/** A message waiting in the agent's queue until it takes it. */
 @Immutable
-data class HerdrQueuedMessage(val id: String, val text: String) {
+data class HerdrQueuedMessage(
+    val id: String,
+    val text: String,
+    /** The keys that have the agent take what waits at its next step, read off
+     *  its screen (agy's alt+m); Claude Code's are [AgentQueued.claudeKeys]. */
+    val sendKeys: List<String> = emptyList(),
+) {
     companion object {
         fun from(j: JsonValue): HerdrQueuedMessage? {
             val id = j["id"]?.string ?: return null
             val text = j["text"]?.string ?: return null
-            return HerdrQueuedMessage(id, text)
+            return HerdrQueuedMessage(id, text, j["send_keys"]?.array.orEmpty().mapNotNull { it.string })
         }
 
         fun list(j: JsonValue?): List<HerdrQueuedMessage> = (j?.array ?: emptyList()).mapNotNull { from(it) }

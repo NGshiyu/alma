@@ -2021,15 +2021,19 @@ func (a *App) hdcQueuedStack(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, que
 	}
 }
 
-// hdcQueuedSendNow is the queued stack's Send now: Claude Code's send-now
-// key, so what waits goes in at the agent's next step rather than after its
-// turn (Discord: xy). Once pressed it rests while the same messages wait —
+// hdcQueuedSendNow is the queued stack's Send now: the agent's own send-now
+// key (herdr.SendNowKeys), so what waits goes in at its next step rather than
+// after its turn (Discord: xy, xiaoyumuxi). Once pressed it rests while the same messages wait —
 // a second press would only send the key again — and for at most
 // hdcQueuedSendRest; the stack goes when the transcript says they were
 // taken in.
 func (a *App) hdcQueuedSendNow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, queued []herdr.QueuedMessage) {
 	sel := ps.sel
-	if sel == nil || sel.Pane.Agent != "claude" {
+	if sel == nil {
+		return
+	}
+	keys := herdr.SendNowKeys(sel.Pane.Agent, queued)
+	if keys == nil {
 		return
 	}
 	var ids strings.Builder
@@ -2060,7 +2064,7 @@ func (a *App) hdcQueuedSendNow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, q
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 10*time.Second)
 		defer cancel()
-		if err := sel.Backend.SendKeys(ctx, sel.Pane.ID, herdr.SendQueuedNowKeys...); err != nil {
+		if err := sel.Backend.SendKeys(ctx, sel.Pane.ID, keys...); err != nil {
 			a.update(func() {
 				ps.queuedSendAt = time.Time{}
 				headline, _ := uxSplitError(err.Error())
@@ -2071,5 +2075,5 @@ func (a *App) hdcQueuedSendNow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, q
 }
 
 // hdcQueuedSendRest is the longest Send now rests after a press while the
-// same messages still wait, so a key Claude Code missed can be sent again.
+// same messages still wait, so a key the agent missed can be sent again.
 const hdcQueuedSendRest = 10 * time.Second

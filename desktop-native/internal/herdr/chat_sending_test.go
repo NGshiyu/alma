@@ -213,3 +213,23 @@ func TestChatSendingStatesAreSnapshots(t *testing.T) {
 		t.Fatalf("held: %+v", held.Sending)
 	}
 }
+
+// Which keys have the agent take the queued messages now.
+func TestSendNowKeys(t *testing.T) {
+	q := ParseQueued([]any{
+		map[string]any{"id": "a", "text": "one"},
+		map[string]any{"id": "b", "text": "two", "send_keys": []any{"alt+m"}},
+	})
+	if len(q) != 2 || q[0].SendKeys != nil {
+		t.Fatal(q)
+	}
+	if got := SendNowKeys("agy", q); len(got) != 1 || got[0] != "alt+m" {
+		t.Fatal(got)
+	}
+	if got := SendNowKeys("agy", q[:1]); got != nil {
+		t.Fatal(got)
+	}
+	if got := SendNowKeys("claude", q[:1]); len(got) != 2 || got[0] != "ctrl+x" {
+		t.Fatal(got)
+	}
+}

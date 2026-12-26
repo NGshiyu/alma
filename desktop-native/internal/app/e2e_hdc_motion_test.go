@@ -641,3 +641,36 @@ func TestE2EHdcQueuedSendNow(t *testing.T) {
 		t.Fatalf("a second press sent again: %q", got)
 	}
 }
+
+// TestE2EHdcAgyQueuedSendNow: agy's waiting messages carry the key its
+// screen names; Send now presses that, and is away once the message is on its
+// way in (Discord: xiaoyumuxi).
+func TestE2EHdcAgyQueuedSendNow(t *testing.T) {
+	m := hdcMoSetup(t)
+	hdcTestSelect(nil).Pane.Agent = "agy"
+	m.open(t)
+	say := func(name string, keys ...any) {
+		t.Helper()
+		last := map[string]any{"id": "q2", "text": "Then run the tests"}
+		if keys != nil {
+			last["send_keys"] = keys
+		}
+		m.send(t, name, map[string]any{"type": "queued", "queued": []any{map[string]any{"id": "q1", "text": "Read the notes"}, last}},
+			func(st herdr.ChatState) bool { return len(st.Queued) == 2 && len(st.Queued[1].SendKeys) == len(keys) })
+	}
+	say("waiting", "alt+m")
+	m.until(t, "send now shown", func() bool { return m.tt.HasText("Send now") })
+	shot(t, m.tt, "queued-send-now-agy")
+	if err := m.tt.Click("Send now"); err != nil {
+		t.Fatal(err)
+	}
+	m.until(t, "send-now key", func() bool { return len(m.sentKeys()) > 0 })
+	if got := m.sentKeys(); len(got) != 1 || got[0] != "alt+m" {
+		t.Fatalf("keys sent: %q; want one alt+m", got)
+	}
+	say("sending")
+	m.until(t, "send now gone", func() bool { return !m.tt.HasText("Send now") })
+	if !m.tt.HasText("Then run the tests") {
+		t.Fatal("the messages on their way are gone")
+	}
+}
