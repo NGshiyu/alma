@@ -1351,7 +1351,8 @@
 "Drag, select" = "拖动、选择";
 "Tap, then touch again and slide" = "轻点一下，再按下并滑动";
 "Hold, then lift" = "按住后松开";
-"Pinch, then slide two fingers" = "双指捏合，再双指滑动";
+"Slide one finger, or two when zoomed in" = "单指滑动，放大后用双指";
+"Pinch, then slide one finger to look around" = "双指捏合，再单指移动画面";
 "Fingers act where they land. The hand button switches to a mouse." = "手指点在哪里就操作哪里。点手形按钮可切换为鼠标。";
 "No update is ready on the computer." = "电脑上还没有可安装的更新。";
 "The update isn't downloaded on the computer yet." = "电脑上的更新还没下载完。";
