@@ -1,6 +1,6 @@
 // The top of the chat list: a strip of faces (Alma, the bots, the rooms)
-// standing on the page, then Recents, Projects and GTD in large type, which
-// is the title of the list under it. No cards, no rules, no fills. Mirrors
+// standing on the page, then Recents, Projects and GTD in a quiet line over
+// the list they name. No cards, no rules, no fills. Mirrors
 // iOS ChatHomeTop.swift.
 
 package me.yetone.alma.threads
@@ -226,10 +226,11 @@ internal fun KeepInStrip() {
 
 // MARK: Recents, Projects, GTD
 
-private val titleSizes = listOf(23f to 20.dp, 23f * 0.86f to 16.dp, 23f * 0.72f to 13.dp, 23f * 0.6f to 10.dp)
+private val titleSizes = listOf(15f to 18.dp, 15f * 0.86f to 16.dp, 15f * 0.72f to 13.dp, 15f * 0.6f to 10.dp)
 
-/** The three layouts as the list's title. Every state has one size and one
- *  weight, so a switch moves nothing: only the ink changes. */
+/** The three layouts over the list. Every state has one size and one weight,
+ *  so a switch moves nothing: only the ink changes. A step under the chats'
+ *  own 16.5, as on iOS. */
 @Composable
 internal fun LayoutTitles(selection: ThreadsLayout, pick: (ThreadsLayout) -> Unit, modifier: Modifier = Modifier, trailing: @Composable () -> Unit) {
     Row(modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -262,7 +263,7 @@ private fun Titles(selection: ThreadsLayout, size: Float, gap: Dp, pick: (Thread
                     if (!on) { Haptics.selection(); pick(l) }
                 }.testTag("threadsLayout.${l.key}").padding(horizontal = gap / 2, vertical = 6.dp),
             ) {
-                T(l.label, IosFont.title2.semibold.copy(fontSize = size.sp).pitch((size * 1.22f).sp), ink, maxLines = 1)
+                T(l.label, IosFont.subheadline.medium.copy(fontSize = size.sp).pitch((size * 1.22f).sp), ink, maxLines = 1)
             }
         }
     }

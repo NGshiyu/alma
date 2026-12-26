@@ -31,12 +31,12 @@ final class SidebarInsetsUITests: XCTestCase {
         for (name, el) in all where el.exists && el.frame.width > 0 {
             // A title's button reaches half the gap to the next one, and a
             // face's half a column past the face: what is drawn starts there.
-            let reach: CGFloat = name == "designer" || name == "alma" || ["recents", "projects", "gtd"].contains(name) ? 10 : 0
+            let reach: CGFloat = name == "designer" || name == "alma" ? 10 : ["recents", "projects", "gtd"].contains(name) ? 9 : 0
             e.x[name] = (el.frame.minX + reach, el.frame.maxX - reach)
         }
         for name in ["recents", "projects", "gtd", "chat"] { XCTAssertNotNil(e.x[name], "no \(name) on the list") }
         // The titles and the chats under them start on one line. (A narrow
-        // column's titles are smaller, and reach 8 to the side, not 10.)
+        // column's titles are smaller, and reach 8 to the side, not 9.)
         if let t = e.x["recents"], let c = e.x["chat"] { XCTAssertEqual(t.0, c.0, accuracy: 2.5, "the titles and the chats don't line up: \(e)") }
         return e
     }

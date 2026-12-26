@@ -1,8 +1,8 @@
 import SwiftUI
 
 // The top of the chat list: a strip of faces (Alma, the bots, the rooms)
-// standing on the page, then Recents, Projects and GTD in large type, which
-// is the title of the list under it. No cards, no rules, no fills: the user
+// standing on the page, then Recents, Projects and GTD in a quiet line over
+// the list they name. No cards, no rules, no fills: the user
 // on what stood here before, "狗皮膏药似的", "一点都不精致".
 
 enum ChatHome {
@@ -204,18 +204,20 @@ struct FaceAdd<Items: View>: View {
 
 // MARK: Recents, Projects, GTD
 
-/// The three layouts as the list's title. Every state has one size and one
-/// weight, so a switch moves nothing: only the ink changes.
+/// The three layouts over the list. Every state has one size and one weight,
+/// so a switch moves nothing: only the ink changes. A step under the chats'
+/// own 16.5: at 23 semibold they were the page's one heavy thing (the user:
+/// "这些文字太大了，增加了整个页面的粗糙感").
 struct LayoutTitles<Trailing: View>: View {
     @Binding var selection: ThreadsLayout
     @ViewBuilder let trailing: () -> Trailing
-    @ScaledMetric(relativeTo: .title2) private var size: CGFloat = 23
+    @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 15
 
     var body: some View {
         HStack(spacing: 8) {
             // A narrow column beside a page, or large text: smaller, whole.
             ViewThatFits(in: .horizontal) {
-                titles(size, gap: 20)
+                titles(size, gap: 18)
                 titles(size * 0.86, gap: 16)
                 titles(size * 0.72, gap: 13)
                 titles(size * 0.6, gap: 10)
@@ -238,7 +240,7 @@ struct LayoutTitles<Trailing: View>: View {
                     selection = l
                 } label: {
                     Text(l.label)
-                        .font(.system(size: size, weight: .semibold))
+                        .font(.system(size: size, weight: .medium))
                         .foregroundStyle(on ? Theme.Text.primary : Theme.Text.unpicked)
                         .lineLimit(1)
                         .fixedSize()
