@@ -204,6 +204,19 @@ extension View {
         modifier(BottomBand(page: page, band: band()))
     }
 
+    /// No system blur at the top: what stands there covers the rows itself.
+    /// Beside a header stuck to the top the system draws its own, right
+    /// across the page: on the Duo a lighter block with a line under it stood
+    /// in the rail's column.
+    @ViewBuilder
+    func noTopEdge() -> some View {
+        if #available(iOS 26, *) {
+            self.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            self
+        }
+    }
+
     /// Soft scroll-edge fade under floating chrome instead of a hard line.
     @ViewBuilder
     func softScrollEdges() -> some View {

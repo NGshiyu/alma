@@ -40,7 +40,16 @@ final class ListRowsBuiltTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: ThreadsView().environment(app))
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
-        defer { window.isHidden = true }
+        // Her face's page goes with this list, not a minute later under
+        // the next test.
+        MascotPage.patience = .milliseconds(100)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            let end = Date().addingTimeInterval(5)
+            while MascotPage.row != nil, Date() < end { settle(0.1) }
+            MascotPage.patience = .seconds(60)
+        }
         try body(app, agents, window)
     }
 

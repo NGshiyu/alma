@@ -1,9 +1,8 @@
 import XCTest
 @testable import Alma
 
-/// Bots and Rooms on top of the iOS chat list, as on the desktop's
-/// sidebar: which bots show, when each group starts open, and that a fold
-/// is kept (BotsSidebar).
+/// The bots and rooms in the strip over the iOS chat list: which show, and
+/// which chats the list then leaves out (BotsSidebar).
 @MainActor
 final class BotsSidebarTests: XCTestCase {
     private func bot(_ id: String, enabled: Bool = true, isDefault: Bool? = nil, dm: String? = nil) -> BotProfile {
@@ -25,14 +24,14 @@ final class BotsSidebarTests: XCTestCase {
         XCTAssertEqual(BotsSidebar.shownBots(bots).map(\.id), ["alma", "writer", "designer"])
     }
 
-    /// Under Alma's own card she isn't a Bots row too.
+    /// With her own face leading the strip she isn't a bot there too.
     func testHidesAlmaUnderHerCard() {
         let bots = [bot("writer"), bot("alma"), bot("designer")]
         XCTAssertEqual(BotsSidebar.shownBots(bots, hidingAlma: true).map(\.id), ["writer", "designer"])
     }
 
-    /// The chat list leaves out what the cards hold: every room's chat and
-    /// each listed bot's 1:1 chat, never a disabled bot's (it has no row)
+    /// The chat list leaves out what the strip holds: every room's chat and
+    /// each listed bot's 1:1 chat, never a disabled bot's (it has no face)
     /// nor Alma's (her conversation has its own).
     func testCardThreadsLeaveTheChatList() {
         let bots = [bot("alma", dm: "t-alma"), bot("designer", dm: "t-d"), bot("pm"), bot("off", enabled: false, dm: "t-off")]
@@ -48,38 +47,6 @@ final class BotsSidebarTests: XCTestCase {
         XCTAssertFalse(BotsSidebar.shows(supported: false, loaded: true, bots: []))
         XCTAssertFalse(BotsSidebar.shows(supported: true, loaded: true, bots: [bot("x", enabled: false)]))
         XCTAssertTrue(BotsSidebar.shows(supported: true, loaded: true, bots: [bot("alma")]))
-    }
-
-    /// Unset, a group is open when it holds something of the user's: Alma
-    /// alone leaves Bots a header; a bot of their own, a proposal or a
-    /// room opens it. Rooms opens once there is one.
-    func testDefaultOpenState() {
-        let alma = [bot("alma")]
-        XCTAssertFalse(BotsSidebar.isOpen(.bots, raw: "", bots: alma, rooms: [], proposals: 0))
-        XCTAssertTrue(BotsSidebar.isOpen(.bots, raw: "", bots: alma + [bot("writer")], rooms: [], proposals: 0))
-        XCTAssertTrue(BotsSidebar.isOpen(.bots, raw: "", bots: alma, rooms: [], proposals: 1))
-        XCTAssertFalse(BotsSidebar.isOpen(.rooms, raw: "", bots: alma, rooms: [], proposals: 0))
-        XCTAssertTrue(BotsSidebar.isOpen(.rooms, raw: "", bots: alma, rooms: [room("r1", members: ["writer"])], proposals: 0))
-    }
-
-    /// A fold is kept, per group, over what the default would be.
-    func testFoldIsKeptPerGroup() {
-        let bots = [bot("alma"), bot("writer")]
-        let rooms = [room("r1", members: ["alma", "writer"])]
-        var raw = BotsSidebar.setting(.bots, open: false, in: "")
-        XCTAssertEqual(raw, "bots=0")
-        XCTAssertFalse(BotsSidebar.isOpen(.bots, raw: raw, bots: bots, rooms: rooms, proposals: 0))
-        XCTAssertTrue(BotsSidebar.isOpen(.rooms, raw: raw, bots: bots, rooms: rooms, proposals: 0))
-        raw = BotsSidebar.setting(.rooms, open: false, in: raw)
-        XCTAssertEqual(raw, "bots=0,rooms=0")
-        raw = BotsSidebar.setting(.bots, open: true, in: raw)
-        XCTAssertEqual(raw, "bots=1,rooms=0")
-        XCTAssertTrue(BotsSidebar.isOpen(.bots, raw: raw, bots: [bot("alma")], rooms: [], proposals: 0))
-        XCTAssertFalse(BotsSidebar.isOpen(.rooms, raw: raw, bots: bots, rooms: rooms, proposals: 0))
-    }
-
-    func testDecodeSkipsJunk() {
-        XCTAssertEqual(BotsSidebar.decode("bots=1,x=0,rooms=maybe,,rooms"), [.bots: true])
     }
 
     /// A room's row counts its bots; a blank name is the bots' names, in

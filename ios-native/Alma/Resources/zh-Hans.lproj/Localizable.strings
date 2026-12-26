@@ -588,7 +588,6 @@
 "Start" = "开始";
 "Start %@ in" = "启动 %@ 于";
 "Start herdr" = "启动 herdr";
-"Start one below." = "在下方开始一个吧。";
 "Starting %@…" = "正在启动 %@…";
 "Starting herdr…" = "正在启动 herdr…";
 "Starting…" = "正在启动…";
@@ -2477,3 +2476,9 @@
 "The connection may be slow. Try again." = "网络可能比较慢，请重试。";
 "This computer isn't supported yet" = "暂不支持这台电脑";
 "Something the installer needs is missing" = "缺少安装所需的组件";
+
+/* The chat list: what a chat waits for, and the faces on top. */
+"Your approval" = "等你批准";
+"Your answer" = "等你回答";
+"Draft" = "草稿";
+"New Bot or Room" = "新建机器人或房间";

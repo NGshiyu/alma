@@ -45,7 +45,7 @@ final class FeaturesUITests: XCTestCase {
     func testASwitchTurnedOffHidesItsRow() throws {
         guard let base = ProcessInfo.processInfo.environment["SHOTS_BASE"] else { throw XCTSkip("SHOTS_BASE not set") }
         var app = launch(base, "threads")
-        XCTAssertTrue(app.staticTexts["Bots"].firstMatch.waitForExistence(timeout: 30), "no Bots in the list to begin with")
+        XCTAssertTrue(app.buttons["threadsNewBot"].firstMatch.waitForExistence(timeout: 30), "no bots over the list to begin with")
         shot(app, "list-all")
         app.terminate()
 
@@ -66,9 +66,9 @@ final class FeaturesUITests: XCTestCase {
         app.terminate()
 
         app = launch(base, "threads")
-        XCTAssertTrue(app.staticTexts["Recently Deleted"].firstMatch.waitForExistence(timeout: 30), "the list never came up")
+        XCTAssertTrue(app.buttons["Recently Deleted"].firstMatch.waitForExistence(timeout: 30), "the list never came up")
         sleep(3)
-        XCTAssertFalse(app.staticTexts["Bots"].firstMatch.exists, "Bots is still in the list")
+        XCTAssertFalse(app.buttons["threadsNewBot"].firstMatch.exists, "the bots are still over the list")
         shot(app, "list-hidden")
         app.terminate()
 

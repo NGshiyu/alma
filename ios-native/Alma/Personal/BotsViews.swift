@@ -1696,7 +1696,7 @@ private struct JoinGroupSheet: View {
 
 // MARK: - Create Bot & Create Room Sheets
 
-private struct CreateBotSheet: View {
+struct CreateBotSheet: View {
     @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
 

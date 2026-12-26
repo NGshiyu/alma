@@ -137,15 +137,17 @@ enum ThreadGrouping {
     /// The chats a group card lists, and how many "Show all" would add.
     /// Folded, the first `recentLimit` show, plus the open chat when it sits
     /// further down, so the page beside the list keeps its row. `hidden` is
-    /// nil when the group is too short to fold at all.
-    static func folded(_ threads: [ChatThread], revealed: Bool, openId: String?, limit: Int = recentLimit) -> (shown: [ChatThread], hidden: Int?) {
+    /// nil when the group is too short to fold at all. Those in `keep` (they
+    /// wait for you) stay out of the fold too.
+    static func folded(_ threads: [ChatThread], revealed: Bool, openId: String?, keep: Set<String> = [], limit: Int = recentLimit) -> (shown: [ChatThread], hidden: Int?) {
         guard threads.count > limit else { return (threads, nil) }
         if revealed { return (threads, threads.count - limit) }
         var shown = Array(threads.prefix(limit))
-        if let openId, let i = threads.firstIndex(where: { $0.id == openId }), i >= limit {
-            shown.append(threads[i])
+        if openId != nil || !keep.isEmpty {
+            shown += threads.dropFirst(limit).filter { $0.id == openId || keep.contains($0.id) }
         }
-        return (shown, threads.count - shown.count)
+        let hidden = threads.count - shown.count
+        return (shown, hidden > 0 ? hidden : nil)
     }
 
     /// Desktop sidebar pins (slots 1…3), in slot order.
@@ -205,11 +207,12 @@ enum ThreadGrouping {
 
     /// `items` with the chats under each folded Lead left out, as the
     /// desktop sidebar's fold (lead_nest.go): the open chat and the Leads
-    /// above it stay, so the page beside the list keeps its row.
-    static func foldLeads(_ items: [NestedThread], isFolded: (String) -> Bool, openId: String?) -> [NestedThread] {
+    /// above it stay, so the page beside the list keeps its row; so do those
+    /// in `keep`, which wait for you.
+    static func foldLeads(_ items: [NestedThread], isFolded: (String) -> Bool, openId: String?, keep kept: Set<String> = []) -> [NestedThread] {
         guard items.contains(where: { $0.kids > 0 }) else { return items }
-        var keep: Set<String> = []
-        if let openId {
+        var keep = kept
+        if let openId, !keep.contains(openId) {
             let byId = Dictionary(items.map { ($0.thread.id, $0.thread) }, uniquingKeysWith: { a, _ in a })
             var id: String? = openId
             while let cur = id, byId[cur] != nil, keep.insert(cur).inserted { id = byId[cur]?.leadParentId }

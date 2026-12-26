@@ -412,6 +412,7 @@ struct MascotBadge: View {
     /// A double tap on her ("拍一拍"): she reacts, and this runs.
     var onPat: (() -> Void)?
     @AppEnvironment private var app
+    @Environment(\.faceDisc) private var disc
     @PlainEffects private var plain
     @State private var mood: MascotMood = .idle
     private var vitals: AlmaVitalsModel { .shared }
@@ -443,7 +444,7 @@ struct MascotBadge: View {
             .frame(width: fig, height: fig)
             .offset(y: (size - fig) / 2 + size * 0.042)
             .frame(width: size, height: size)
-            .background(Theme.Personal.mascotDisc)
+            .background(disc)
             .clipShape(Circle())
             .accessibilityElement()
             .accessibilityLabel(tag)

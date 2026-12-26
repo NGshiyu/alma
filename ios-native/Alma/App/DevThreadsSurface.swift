@@ -76,10 +76,8 @@ struct DevThreadsSurface: View {
                 ]]])
             }
             // ALMA_DEV_THREADS_BOTS=1: Alma and two bots of the user's, in a
-            // room, over the chats, both groups as the defaults have them;
-            // =keep leaves the folds as the last run left them.
-            if let bots = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_BOTS"] {
-                if bots != "keep" { UserDefaults.standard.removeObject(forKey: BotsSidebar.key) }
+            // room, over the chats.
+            if ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_BOTS"] != nil {
                 let seed: [JSONValue] = [
                     ["id": "alma", "slug": "alma", "name": "Alma", "isDefault": true, "enabled": true],
                     ["id": "designer", "slug": "designer", "name": "Designer", "color": "#8b5cf6", "enabled": true, "dmThreadId": "c2"],
@@ -99,6 +97,13 @@ struct DevThreadsSurface: View {
             // ALMA_DEV_THREADS_UNSEEN="c4,c6": replies that ended while those were closed.
             let unseen = (ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_UNSEEN"] ?? "").split(separator: ",").enumerated()
             app.devSeedUnseen(Dictionary(uniqueKeysWithValues: unseen.map { (String($1), Date().addingTimeInterval(-Double($0 + 1) * 240)) }))
+            // ALMA_DEV_THREADS_WAITING="c5": chats that ask for an approval.
+            app.devSeedApprovals((ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_WAITING"] ?? "").split(separator: ",").map(String.init))
+            // ALMA_DEV_THREADS_DRAFT="c1": chats with words typed and not sent.
+            let drafts = Set((ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_DRAFT"] ?? "").split(separator: ",").map(String.init))
+            for t in app.threads where drafts.contains(t.id) || ComposerDrafts.hasDraft(t.id, mac: MacScope.current) {
+                ComposerDrafts.save(t.id, drafts.contains(t.id) ? "Ask about the build" : "", mac: MacScope.current)
+            }
             if let trash = ProcessInfo.processInfo.environment["ALMA_DEV_THREADS_TRASH"] {
                 app.useBackendForTesting(FakeTrashBackend(entries: trash == "empty" || trash == "old" ? [] : Self.deleted, known: Self.threads, old: trash == "old"))
                 Task {

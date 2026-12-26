@@ -214,6 +214,14 @@ final class ThreadGroupingTests: XCTestCase {
         let short = ThreadGrouping.folded(Array(threads.prefix(5)), revealed: false, openId: nil)
         XCTAssertEqual(short.shown.count, 5)
         XCTAssertNil(short.hidden)
+
+        // One that waits for you is never behind "3 more".
+        let waiting = ThreadGrouping.folded(threads, revealed: false, openId: "t6", keep: ["t2", "t8"])
+        XCTAssertEqual(waiting.shown.map(\.id), ["t1", "t2", "t3", "t4", "t5", "t6", "t8"])
+        XCTAssertEqual(waiting.hidden, 1)
+        let none = ThreadGrouping.folded(Array(threads.prefix(6)), revealed: false, openId: nil, keep: ["t6"])
+        XCTAssertEqual(none.shown.count, 6)
+        XCTAssertNil(none.hidden, "nothing is hidden: no line to say so")
     }
 
     private func gtd(_ id: String, day: Int, status: String? = nil, labels: [String] = [], fav: Bool = false,
@@ -361,5 +369,8 @@ final class ThreadGroupingTests: XCTestCase {
         // The open chat and the Leads above it stay in sight.
         XCTAssertEqual(ids({ _ in true }, open: "sub"), ["lead", "k1", "sub", "other"])
         XCTAssertEqual(ids({ _ in true }, open: "k2"), ["lead", "k2", "other"])
+        // So do those that wait for you.
+        XCTAssertEqual(ThreadGrouping.foldLeads(nested, isFolded: { _ in true }, openId: "sub", keep: ["k2"]).map(\.thread.id),
+                       ["lead", "k1", "sub", "k2", "other"])
     }
 }
